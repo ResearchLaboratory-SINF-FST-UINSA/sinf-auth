@@ -1,0 +1,65 @@
+# =============================================================================
+# docker-compose.dev.yml — overlay untuk development (hot-reload)
+# -----------------------------------------------------------------------------
+# Cara pakai:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Override:
+#   - Mount kode sumber ke container → uvicorn --reload
+#   - Publish BE port ke host agar Swagger / curl langsung accessible
+#   - Build FE in-place (--reload untuk Vite via override command)
+#   - APP_ENV=development untuk stacktrace verbose & SQL echo
+#   - LOG_LEVEL=DEBUG
+# =============================================================================
+
+services:
+
+  backend:
+    build:
+      target: runtime
+    env_file:
+      - ./backend/.env.development
+      - ./backend/.env
+    command:
+      - sh
+      - -c
+      - "uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload --proxy-headers"
+    volumes:
+      # Mount source untuk hot-reload. node_modules / __pycache__ di .dockerignore
+      # tidak akan overwrite yang sudah ada di image; tambahkan anonymous
+      # volume untuk /app supaya node_modules lokal tidak ikut ke-merge.
+      - ./backend/app:/app/app:ro
+      - ./backend/alembic:/app/alembic:ro
+      - ./backend/policies:/app/policies:ro
+      - /app/__pycache__
+      - /app/app/__pycache__
+      - /app/alembic/__pycache__
+    environment:
+      APP_ENV: "development"
+      HOST: "0.0.0.0"
+      PORT: "8001"
+      LOG_LEVEL: "DEBUG"
+      LOG_FORMAT: "plain"
+      DEBUG: "True"
+      CORS_ORIGINS: "http://localhost:3008,http://localhost:5173,http://127.0.0.1:3008"
+    # Expose ke host untuk Swagger & curl langsung di dev. JANGAN expose di
+    # production (lihat docker-compose.yml).
+    ports:
+      - "8001:8001"
+
+  frontend:
+    # Pakai image ringan dengan entry script yang menjalankan `vite` (bukan
+    # `npm run build`). Untuk itu, override command-nya di sini.
+    command:
+      - sh
+      - -c
+      - "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 80"
+    volumes:
+      - ./frontend:/app:ro
+      - /app/node_modules
+    environment:
+      # Saat dev pakai Vite via host BE, override VITE URL ke localhost:8001.
+      VITE_SINF_AUTH_API_URL: http://localhost:8001
+      VITE_SINF_AUTH_API_PREFIX: /api
+    ports:
+      - "3008:3008"

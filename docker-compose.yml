@@ -1,0 +1,125 @@
+# =============================================================================
+# docker-compose.yml — SINF One Gate Auth Node (production)
+# -----------------------------------------------------------------------------
+# Topology:
+#   user  →  http://localhost:3008  →  frontend (nginx, port 80)
+#                                    └─ /api/* proxy  →  backend (uvicorn :8001)
+#                                                          └─ PostgreSQL remote
+#                                                          └─ Keycloak remote
+#                                                          └─ OPA remote
+#
+# Backend TIDAK di-expose ke host. Hanya frontend yang punya hostname publik
+# (misal di-bindi ke 75.75.75.50:3008 / nginx HTTPS).
+#
+# Environment variables (lihat `backend/app/core/config.py`):
+#   APP_ENV     — production | staging | development
+#   LOG_LEVEL   — DEBUG | INFO | WARNING | ERROR | CRITICAL
+#   LOG_FORMAT  — plain | json
+#   PORT        — port internal container uvicorn
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Backend (FastAPI + uvicorn)
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: sinf-auth-backend:latest
+    container_name: sinf-backend
+    restart: unless-stopped
+
+    env_file:
+      - ./backend/.env.production   # base values untuk production
+      - ./backend/.env              # opsional override lokal (gitignored)
+
+    environment:
+      # Set env eksplisit agar runtime jelas. .env.production sudah
+      # set ini, tapi override di sini supaya `docker inspect` langsung
+      # menunjukkan nilai aktif.
+      APP_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "8001"
+      LOG_LEVEL: "WARNING"
+      LOG_FORMAT: "json"
+      DEBUG: "False"
+      # CORS_ORIGINS: tambahkan origin FE yang dipakai user. Kalau FE di-
+      # expose di https://notes.4212.my.id atau https://sinflab.my.id,
+      # pisahkan dengan koma (sesuai parser di core/config.py).
+      CORS_ORIGINS: "https://notes.4212.my.id,https://sinflab.my.id,https://api.sinflab.my.id"
+
+    # Container BE tidak punya port publishing — semua akses lewat FE nginx.
+    # expose (lowercase) hanya untuk internal docker network agar service lain
+    # (opsional: debug) bisa reach.
+    expose:
+      - "8001"
+
+    # Tanpa bind-mount kode untuk production; image immutable.
+    volumes: []
+
+    networks:
+      - sinf-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    # Logging driver default json-file + rotation.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # Frontend (nginx + reverse-proxy)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Vite membake VITE_* ke bundle. Saat nginx proxy /api → backend,
+        # FE cukup pakai path relatif /api. Tidak ada ENV var runtime yang
+        # perlu di-set setelah build.
+        VITE_SINF_AUTH_API_URL: /api
+        VITE_SINF_AUTH_API_PREFIX: /api
+    image: sinf-auth-frontend:latest
+    container_name: sinf-frontend
+    restart: unless-stopped
+
+    # Port host. Standar dev repo pakai 3008 (lihat vite.config.ts).
+    # Untuk expose ke publik, sesuaikan ke 80/443 + bind ke 0.0.0.0.
+    ports:
+      - "3008:80"
+
+    networks:
+      - sinf-net
+
+    healthcheck:
+      # nginx 1.27 tidak include curl; pakai wget seperti di Dockerfile
+      # (image: nginx-alpine punya wget built-in).
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  sinf-net:
+    driver: bridge
+    name: sinf-net

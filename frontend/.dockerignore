@@ -1,0 +1,26 @@
+# =============================================================================
+# Frontend .dockerignore — context yang TIDAK di-copy ke Docker build context.
+# =============================================================================
+
+node_modules/
+dist/
+.vite/
+*.log
+npm-debug.log*
+
+# Tools & IDE
+.idea/
+.vscode/
+*.swp
+
+# Local env (compose inject env_file atau build-arg; .env lokal tidak ikut)
+.env
+.env.*
+!.env.example
+
+# Husky git hooks (tidak relevan di container)
+.husky/
+
+# Cache coverage / testing
+coverage/
+.eslintcache

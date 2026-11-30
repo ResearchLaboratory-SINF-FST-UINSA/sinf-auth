@@ -1,0 +1,124 @@
+import httpx
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Depends, status
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
+from app.core.logging import configure_logging, get_logger
+from app.core.runtime_config import get_app_name, get_app_version, hydrate_from_db
+from app.common.exceptions import register_exception_handlers
+from app.modules.auth.router import router as auth_router
+from app.modules.users.router import router as users_router
+from app.modules.users.management_router import router as users_management_router
+from app.modules.admin.router import router as admin_router
+from app.modules.admin.router import public_router as settings_public_router
+from app.common.dependencies import get_db
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.modules.users.router import portal_router
+
+# Logging harus dipasang SEBELUM FastAPP di-instantiate agar uvicorn pakai
+# handler kita (override default-nya).
+configure_logging()
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup: hydrate cache `settings` dari DB agar request pertama
+    sudah pakai nilai DB. Update FastAPI.title agar Swagger pakai
+    nama terbaru dari DB (override nilai env default)."""
+    from app.core.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        await hydrate_from_db(session)
+    # Override FastAPI title/version dengan nilai live dari DB.
+    app.title = get_app_name()
+    app.version = get_app_version()
+    yield
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    debug=settings.DEBUG,
+    docs_url=settings.docs_url,
+    redoc_url=settings.redoc_url,
+    openapi_url=settings.openapi_url,
+    lifespan=lifespan,
+)
+
+logger.info(
+    "starting %s v%s | env=%s | debug=%s | log_level=%s | log_format=%s | port=%s",
+    get_app_name(),            # live, baca dari cache (DB override)
+    get_app_version(),
+    settings.APP_ENV,
+    settings.DEBUG,
+    settings.LOG_LEVEL,
+    settings.LOG_FORMAT,
+    settings.PORT,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+register_exception_handlers(app)
+
+
+@app.get("/")
+async def root():
+    return {
+        "status": "online",
+        "service": get_app_name(),       # live — ikut perubahan DB
+        "env": settings.APP_ENV,
+        "version": get_app_version(),
+    }
+
+
+@app.get("/health", tags=["Health"])
+async def health_check(db: AsyncSession = Depends(get_db)):
+    health_status = {
+        "status": "healthy",
+        "env": settings.APP_ENV,
+        "database": "unhealthy",
+        "keycloak": "unhealthy",
+    }
+
+    # 1. Cek Database PostgreSQL
+    try:
+        await db.execute(text("SELECT 1"))
+        health_status["database"] = "connected"
+    except Exception as e:
+        health_status["database"] = f"error: {str(e)}"
+        health_status["status"] = "unhealthy"
+        logger.exception("health check: database gagal")
+
+    # 2. Cek Keycloak JWKS Connectivity
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            res = await client.get(settings.jwks_uri)
+            if res.status_code == 200:
+                health_status["keycloak"] = "connected"
+            else:
+                health_status["keycloak"] = f"error: HTTP {res.status_code}"
+                health_status["status"] = "unhealthy"
+    except Exception as e:
+        health_status["keycloak"] = f"unreachable: {str(e)}"
+        health_status["status"] = "unhealthy"
+        logger.warning("health check: keycloak tidak reachable: %s", e)
+
+    http_code = status.HTTP_200_OK if health_status["status"] == "healthy" else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(status_code=http_code, content=health_status)
+
+
+app.include_router(admin_router)
+app.include_router(settings_public_router)
+app.include_router(auth_router, prefix="/api/auth", tags=["Auth"])
+app.include_router(users_router, prefix="/api/users", tags=["Users"])
+app.include_router(users_management_router, prefix="/api/users", tags=["Users Management"])
+app.include_router(portal_router, prefix="/api/portal", tags=["Portal"])

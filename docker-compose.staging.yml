@@ -1,0 +1,85 @@
+# =============================================================================
+# docker-compose.staging.yml — overlay untuk lingkungan STAGING
+# -----------------------------------------------------------------------------
+# Cara pakai:
+#   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
+#
+# Tujuan: replika semirip mungkin dengan production (immutable image, no
+# hot-reload), tapi:
+#   - BE jalan di port kontainer 8002 (prod 8001) agar tidak konflik saat
+#     side-by-side
+#   - LOG_LEVEL=INFO (lebih tenang dari dev, masih readable untuk debug)
+#   - FE di-publish ke host port 3009 (prod 3008) supaya bisa dibuka tanpa
+#     konflik dengan prod
+#   - Container name & network name diberi suffix `-stg` supaya bisa coexist
+# =============================================================================
+
+services:
+
+  backend:
+    container_name: sinf-backend-stg
+    image: sinf-auth-backend:staging
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - ./backend/.env.staging
+      - ./backend/.env
+    environment:
+      APP_ENV: "staging"
+      HOST: "0.0.0.0"
+      PORT: "8002"
+      LOG_LEVEL: "INFO"
+      LOG_FORMAT: "plain"
+      DEBUG: "False"
+      CORS_ORIGINS: "https://staging.sinflab.my.id,https://staging-notes.4212.my.id"
+    expose:
+      - "8002"
+    networks:
+      - sinf-net-stg
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    container_name: sinf-frontend-stg
+    image: sinf-auth-frontend:staging
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SINF_AUTH_API_URL: /api
+        VITE_SINF_AUTH_API_PREFIX: /api
+    environment:
+      # Build arg tidak boleh bentrok dengan .env.production yang sudah
+      # di-bake ke image; FE staging di-bangun ulang dengan arg berikut
+      # kalau perlu override. Defaultnya pakai /api relatif, sama dengan prod.
+      MODE: staging
+    ports:
+      - "3009:80"
+    networks:
+      - sinf-net-stg
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  sinf-net-stg:
+    driver: bridge
+    name: sinf-net-stg

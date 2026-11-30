@@ -1,0 +1,31 @@
+# =============================================================================
+# Backend .dockerignore — context yang TIDAK di-copy ke Docker build context.
+# =============================================================================
+
+# Venv lokal & bytecode
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tools & IDE
+.idea/
+.vscode/
+*.swp
+
+# Tests & docs
+tests/
+*.md
+README*
+
+# Local env (image di-inject env via compose env_file, BUKAN via .env copy)
+.env
+.env.*
+
+# Alembic cache
+alembic/__pycache__/

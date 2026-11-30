@@ -1,0 +1,205 @@
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Env yang dikenali. Urutan dicek dari paling spesifik (env-<APP_ENV>.local)
+# ke paling generik (.env). Tidak semua kombinasi dipakai; konvensi yang
+# dipakai repo ini:
+#   .env                       — override lokal (gitignored)
+#   .env.development           — default untuk `APP_ENV=development`
+#   .env.staging               — default untuk `APP_ENV=staging`
+#   .env.production            — default untuk `APP_ENV=production`
+#   .env.example               — template/placeholder, TIDAK diload
+AppEnv = Literal["development", "staging", "production"]
+
+
+def _resolve_env_files() -> list[str]:
+    """Tentukan urutan file env yang akan dibaca pydantic-settings.
+
+    Urutan prioritas rendah → tinggi (file terakhir menimpa sebelumnya):
+        .env.<APP_ENV>             (default per environment, committed)
+        .env                       (override lokal, gitignored — berisi
+                                    secret/values yang tidak boleh commit)
+    File yang tidak ada diabaikan otomatis oleh pydantic-settings.
+
+    Catatan: `.env` SELALU menang supaya nilai di mesin lokal (file
+    gitignored) bisa override placeholder dari file `.env.<APP_ENV>`
+    yang di-commit. Pola ini konsisten dengan dokumentasi di `.env.example`.
+    """
+    backend_dir = Path(__file__).resolve().parents[2]
+    app_env = os.getenv("APP_ENV", "development").lower()
+
+    candidates = [
+        backend_dir / f".env.{app_env}",
+        backend_dir / ".env",
+    ]
+    return [str(p) for p in candidates if p.exists()]
+
+
+class Settings(BaseSettings):
+    # ------------------------------------------------------------------
+    # Environment
+    # ------------------------------------------------------------------
+    APP_ENV: AppEnv = "development"
+    APP_NAME: str = "SINF One Gate Auth Node"
+    APP_VERSION: str = "0.1.0"
+
+    # ------------------------------------------------------------------
+    # Runtime
+    # ------------------------------------------------------------------
+    DEBUG: bool = True
+    LOG_LEVEL: str = "DEBUG"          # DEBUG | INFO | WARNING | ERROR | CRITICAL
+    LOG_FORMAT: str = "plain"         # plain | json
+    HOST: str = "0.0.0.0"
+    PORT: int = 8001
+
+    # ------------------------------------------------------------------
+    # Integrasi eksternal
+    # ------------------------------------------------------------------
+    DATABASE_URL: str
+    DATABASE_URL_SYNC: str
+
+    KEYCLOAK_URL: str
+    KEYCLOAK_REALM: str
+    KEYCLOAK_CLIENT_ID: str
+    KEYCLOAK_CLIENT_SECRET: str = ""
+    KEYCLOAK_ADMIN_CLIENT_ID: str = "admin-cli"
+    KEYCLOAK_ADMIN_CLIENT_SECRET: str = ""
+
+    OPA_URL: str = "http://75.75.75.50:8181"
+
+    # SSO (OIDC Authorization Code flow via Keycloak hosted login page).
+    # `SSO_REDIRECT_URI` = URL callback BE yang harus didaftarkan di
+    # Keycloak client. `FRONTEND_BASE_URL` = origin FE yang menerima token
+    # lewat URL fragment setelah callback berhasil. Override per environment.
+    SSO_REDIRECT_URI: str = ""
+    FRONTEND_BASE_URL: str = ""
+
+    # CORS
+    CORS_ORIGINS: str = "*"
+
+    # SMTP
+    SMTP_HOST: str
+    SMTP_PORT: int = 587
+    SMTP_USER: str
+    SMTP_PASS: str
+    SMTP_SECURE: bool = False
+    SMTP_FROM_NAME: str = "One App API"
+    SMTP_FROM_EMAIL: str
+    SMTP_REPLY_TO_NAME: str = "One App API"
+    SMTP_MAIL_TEST_TO: str = ""
+
+    # Brand & FE-build env (VITE_*). Tidak dipakai BE runtime — di-seed
+    # ke tabel settings agar admin UI bisa override tanpa rebuild FE.
+    VITE_APP_NAME: str = ""
+    VITE_APP_DESCRIPTION: str = ""
+    VITE_APP_URL: str = ""
+    VITE_FAVICON_URL: str = ""
+    VITE_LOGO_URL: str = ""
+    VITE_OG_IMAGE: str = ""
+    VITE_PRIMARY_COLOR: str = ""
+
+    # ------------------------------------------------------------------
+    # Validators
+    # ------------------------------------------------------------------
+    @field_validator("APP_ENV", mode="before")
+    @classmethod
+    def _normalize_app_env(cls, v: str) -> str:
+        v = (v or "development").strip().lower()
+        if v not in ("development", "staging", "production"):
+            raise ValueError(
+                f"APP_ENV harus salah satu dari development/staging/production, dapat: {v!r}"
+            )
+        return v
+
+    @field_validator("LOG_LEVEL", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, v: str) -> str:
+        v = (v or "").strip().upper()
+        if v not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            raise ValueError(f"LOG_LEVEL tidak valid: {v!r}")
+        return v
+
+    # ------------------------------------------------------------------
+    # Derived properties
+    # ------------------------------------------------------------------
+    @property
+    def is_development(self) -> bool:
+        return self.APP_ENV == "development"
+
+    @property
+    def is_staging(self) -> bool:
+        return self.APP_ENV == "staging"
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV == "production"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        if not self.CORS_ORIGINS or self.CORS_ORIGINS == "*":
+            return ["*"]
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def token_endpoint(self) -> str:
+        return f"{self.KEYCLOAK_URL.rstrip('/')}/realms/{self.KEYCLOAK_REALM}/protocol/openid-connect/token"
+
+    @property
+    def jwks_uri(self) -> str:
+        return f"{self.KEYCLOAK_URL.rstrip('/')}/realms/{self.KEYCLOAK_REALM}/protocol/openid-connect/certs"
+
+    @property
+    def admin_realm_endpoint(self) -> str:
+        return f"{self.KEYCLOAK_URL.rstrip('/')}/admin/realms/{self.KEYCLOAK_REALM}"
+
+    @property
+    def keycloak_auth_endpoint(self) -> str:
+        """URL Keycloak hosted login page (OIDC authorization endpoint)."""
+        return (
+            f"{self.KEYCLOAK_URL.rstrip('/')}/realms/"
+            f"{self.KEYCLOAK_REALM}/protocol/openid-connect/auth"
+        )
+
+    @property
+    def keycloak_logout_endpoint(self) -> str:
+        """URL Keycloak end-session (OIDC RP-Initiated Logout).
+
+        Dipakai untuk front-channel logout — terminate Keycloak SSO session
+        sehingga user tidak auto-login lagi di app lain.
+        """
+        return (
+            f"{self.KEYCLOAK_URL.rstrip('/')}/realms/"
+            f"{self.KEYCLOAK_REALM}/protocol/openid-connect/logout"
+        )
+
+    @property
+    def docs_url(self) -> str | None:
+        # Swagger / ReDoc hanya untuk non-production. Di production dimatikan
+        # supaya endpoint `/docs` & `/redoc` tidak bocor informasi surface.
+        return "/docs" if not self.is_production else None
+
+    @property
+    def redoc_url(self) -> str | None:
+        return "/redoc" if not self.is_production else None
+
+    @property
+    def openapi_url(self) -> str | None:
+        return "/openapi.json" if not self.is_production else None
+
+    model_config = SettingsConfigDict(
+        env_file=_resolve_env_files(),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+
+# Singleton instance yang dipakai di seluruh app. Side-effect: membaca env
+# files di import-time. Jika ingin reset (mis. testing), instantiate ulang
+# dengan `Settings()`.
+settings = Settings()

@@ -1,0 +1,413 @@
+# Panduan Deploy SINF One Gate Auth Node dengan Docker
+
+Dokumen ini menjelaskan cara menjalankan **SINF One Gate Auth Node** (backend
+FastAPI + frontend Vite/React) menggunakan Docker / Docker Compose, lengkap
+dengan konfigurasi env, port, dan konektivitas antar-service.
+
+> Target pembaca: developer / operator yang sudah familiar dengan Docker.
+> Perintah di bawah ini diasumsikan dijalankan dari root repository
+> (`/data/project/sinf-auth`).
+
+---
+
+## 1. Arsitektur Singkat
+
+```
+┌──────────┐   HTTP   ┌──────────────────────────────────┐
+│  Browser │ ───────▶ │ host:3008 → frontend (nginx:80)  │
+└──────────┘          │   ├─ /             → SPA statis │
+                      │   └─ /api/*        ──┐          │
+                      └────────────────────────┼──────────┘
+                                               │
+                                               ▼
+                                ┌──────────────────────────────────┐
+                                │ backend:8001 (uvicorn, internal) │
+                                │  ├─ Postgres remote 75.75.75.200 │
+                                │  ├─ Keycloak remote (HTTPS)      │
+                                │  └─ OPA remote 75.75.75.50:8181  │
+                                └──────────────────────────────────┘
+```
+
+Yang di-expose ke publik hanya port **3008** (frontend). Backend **tidak**
+dipublish ke host — semua akses API lewat reverse-proxy nginx FE. Ini
+mengurangi permukaan serangan (CORS preflight tidak perlu, tidak ada
+`8001` yang bisa di-scan dari internet) dan menyederhanakan konfigurasi CORS.
+
+### Pemetaan port
+
+| Service   | Container port | Host port | Publish? | Keterangan                                 |
+|-----------|---------------:|----------:|:--------:|--------------------------------------------|
+| frontend  | 80 (nginx)     | 3008      | ✅       | Akses publik FE & API (lewat reverse-proxy) |
+| backend   | 8001 (uvicorn) | —         | ❌       | Internal docker network; tidak dipublish    |
+| postgres  | 5432           | —         | ❌       | DB **remote** (tidak di-bundle di compose)   |
+| keycloak  | 8080/8443      | —         | ❌       | Keycloak **remote** (sso.sinflab.my.id)     |
+| opa       | 8181           | —         | ❌       | OPA **remote** (75.75.75.50:8181)           |
+
+> Repo ini tidak menjalankan Postgres / Keycloak / OPA di dalam compose.
+> Semua diasumsikan sudah jalan di host remote yang reachable dari
+> container BE. Lihat `.env` → `DATABASE_URL`, `KEYCLOAK_URL`, `OPA_URL`.
+
+---
+
+## 2. Struktur File yang Ditambahkan
+
+```
+.
+├── backend/
+│   ├── Dockerfile              # Multi-stage: deps → runtime (python:3.12-slim)
+│   ├── .dockerignore           # Exclude venv, .env, __pycache__, dll.
+│   └── .env                    # Env BE (JANGAN commit ke git)
+├── frontend/
+│   ├── Dockerfile              # Multi-stage: node build → nginx serve
+│   ├── nginx.conf              # SPA serve + reverse-proxy /api
+│   ├── .dockerignore           # Exclude node_modules, dist, .env
+│   └── .env.production         # (tetap; hanya referensi)
+├── docker-compose.yml          # Production / staging orchestration
+├── docker-compose.dev.yml      # Overlay untuk development (hot-reload)
+├── .env.example                # Template env (placeholder, aman di-commit)
+└── DEPLOY.md                   # Dokumen ini
+```
+
+---
+
+## 3. Prasyarat
+
+1. **Docker Engine ≥ 24** + **Docker Compose v2** (plugin `docker compose`,
+   bukan `docker-compose` legacy).
+2. **Akses jaringan** dari host/container ke:
+   - Postgres remote `75.75.75.200:5789` (atau host DB sesuai `.env`).
+   - Keycloak `https://sso.sinflab.my.id` (atau realm lain).
+   - OPA `http://75.75.75.50:8181` (atau URL OPA Anda).
+3. **File `.env` BE** sudah diisi (lihat [§5](#5-konfigurasi-environment)).
+
+Cek cepat:
+
+```bash
+docker --version           # minimal Docker 24
+docker compose version     # v2.x
+docker network ls          # pastikan driver bridge aktif
+```
+
+---
+
+## 4. Quick Start
+
+```bash
+# 1. Clone repo & masuk ke direktori
+cd /data/project/sinf-auth
+
+# 2. Pastikan backend/.env sudah ada & lengkap (lihat §5)
+test -f backend/.env && echo "OK" || cp .env.example backend/.env
+
+# 3. Build image
+docker compose build
+
+# 4. Jalankan di background
+docker compose up -d
+
+# 5. Cek log
+docker compose logs -f --tail=100
+
+# 6. Verifikasi kesehatan
+curl -fsS http://localhost:3008/healthz      # nginx healthz (FE)
+curl -fsS http://localhost:3008/             # SPA index.html
+docker compose exec backend curl -fsS http://127.0.0.1:8001/health
+```
+
+Akses aplikasi:
+- **Frontend**: <http://localhost:3008>
+- **API**: <http://localhost:3008/api/health> (via reverse-proxy nginx FE)
+
+> **Catatan**: `localhost:8001` tidak akan bisa diakses dari host pada
+> mode production karena BE tidak di-publish. Gunakan FE reverse-proxy di
+> `localhost:3008/api/*` atau override dengan `docker-compose.dev.yml`.
+
+### Mode development (hot-reload)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+```
+
+Perbedaan utama mode dev:
+- Backend pakai `uvicorn --reload`; mount source sebagai read-only ke
+  `/app/app`, `/app/alembic`, `/app/policies`.
+- Frontend pakai `npm run dev` (Vite HMR), bukan nginx serving bundle.
+- Backend port `8001` di-publish ke host untuk akses langsung (Swagger,
+  curl).
+- `DEBUG=True` di backend.
+
+---
+
+## 5. Konfigurasi Environment
+
+### 5.1 Backend (`backend/.env`)
+
+Backend membaca env dari file ini via `pydantic-settings` (lihat
+`backend/app/core/config.py`). Salin `.env.example` ke `backend/.env` lalu
+sesuaikan:
+
+```ini
+VITE_APP_NAME="SINF One Gate Auth Node"
+DEBUG=False
+
+# Keycloak
+KEYCLOAK_URL=https://sso.sinflab.my.id
+KEYCLOAK_REALM=SINF-UINSA
+KEYCLOAK_CLIENT_ID=sinf-web-client
+KEYCLOAK_CLIENT_SECRET=…   # sensitif; jangan commit
+KEYCLOAK_ADMIN_CLIENT_ID=sinf-web-admin
+KEYCLOAK_ADMIN_CLIENT_SECRET=…  # sensitif
+
+# OPA
+OPA_URL=http://75.75.75.50:8181
+
+# Postgres (host remote, port 5789)
+DATABASE_URL=postgresql+asyncpg://USER:PASS@75.75.75.200:5789/sinfauthdev
+DATABASE_URL_SYNC=postgresql://USER:PASS@75.75.75.200:5789/sinfauthdev
+
+# CORS — WAJIB memuat origin FE
+CORS_ORIGINS=http://localhost:3008,http://75.75.75.50:3008,https://notes.4212.my.id
+
+# SMTP
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=…   # sensitif
+SMTP_PASS=…   # sensitif
+SMTP_SECURE=False
+SMTP_FROM_NAME="One App API"
+SMTP_FROM_EMAIL=noreply@sinflab.my.id
+SMTP_REPLY_TO_NAME="One App API"
+SMTP_MAIL_TEST_TO=test@sinflab.my.id
+```
+
+**Override saat compose up**: beberapa nilai di-override di
+`docker-compose.yml` bagian `environment:` (lihat file). Yang aman di-
+override dari compose: `DEBUG`, `CORS_ORIGINS`. Yang **tidak** boleh di-
+override: `DATABASE_URL*` (butuh host DB sesuai topologi).
+
+> ⚠️ **Rahasia**: `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_CLIENT_SECRET`,
+> `SMTP_PASS`, dan password di `DATABASE_URL` adalah **data sensitif**.
+> Untuk produksi, lebih baik pindahkan ke **Docker secrets** atau
+> **vault** (HashiCorp Vault, AWS Secrets Manager, dll.). Repo ini
+> memakai `env_file` agar setup lokal tetap sederhana — cukup pastikan
+> `backend/.env` masuk `.gitignore` (cek dengan `git status`).
+
+### 5.2 Frontend
+
+Frontend di dalam image sudah ter-build dengan `VITE_SINF_AUTH_API_URL=/api`
+dan `VITE_SINF_AUTH_API_PREFIX=/api` (lihat `docker-compose.yml` →
+`args:` di build frontend). Ini **path relatif** — browser akan request ke
+`{hostname}/api/*` dan nginx FE yang forward ke backend.
+
+Tidak ada env runtime yang perlu di-set di container FE; semua env Vite
+di-bake saat `docker build`.
+
+Jika ingin build FE dengan URL absolut (mis. FE & BE beda hostname di
+public DNS), override saat build:
+
+```bash
+docker build \
+  --build-arg VITE_SINF_AUTH_API_URL=https://api.example.com \
+  --build-arg VITE_SINF_AUTH_API_PREFIX=/api \
+  -f frontend/Dockerfile frontend -t sinf-auth-frontend:latest
+```
+
+Pastikan `CORS_ORIGINS` di BE memuat origin FE dan backend reachable dari
+browser user.
+
+---
+
+## 6. Konektivitas & Networking
+
+### 6.1 Frontend ↔ Backend
+
+- FE (nginx) mendengarkan di container port 80, dipublish ke host port
+  **3008**.
+- BE mendengarkan di container port 8001, **tidak dipublish** ke host.
+- FE & BE berada di docker network `sinf-net` (bridge). Service name
+  `backend` adalah hostname internal yang dipakai nginx untuk
+  `proxy_pass http://backend:8001;`.
+- Browser user request ke `http://host:3008/api/...` → nginx cocok dengan
+  `location /api/`, proxy ke `http://backend:8001/...` (perhatikan
+  trailing slash — tanpa itu nginx akan rewrite path).
+
+### 6.2 Backend ↔ layanan remote
+
+| Dari container BE | Tujuan                  | Env var                  |
+|-------------------|-------------------------|--------------------------|
+| Postgres          | `75.75.75.200:5789`     | `DATABASE_URL`, `_SYNC`  |
+| Keycloak          | `sso.sinflab.my.id:443` | `KEYCLOAK_URL`           |
+| OPA               | `75.75.75.50:8181`      | `OPA_URL`                |
+
+Container BE langsung keluar ke internet/Intranet (default behavior docker
+bridge). Tidak ada NAT service tambahan. Pastikan **firewall host** tidak
+memblokir container → remote:
+
+```bash
+docker compose exec backend sh -c 'curl -fsS https://sso.sinflab.my.id | head -c 64'
+docker compose exec backend sh -c 'nc -zv 75.75.75.200 5789'
+docker compose exec backend sh -c 'curl -fsS http://75.75.75.50:8181/health'
+```
+
+### 6.3 CORS
+
+BE tetap melakukan CORS check via middleware FastAPI (lihat
+`backend/app/main.py:18-24`). Origin FE harus muncul di `CORS_ORIGINS`,
+dipisah koma. Karena FE reverse-proxy `/api/*` ke BE dari hostname yang
+sama (mis. `http://localhost:3008`), browser mengirim `Origin:
+http://localhost:3008` — pastikan nilai itu ada di `CORS_ORIGINS`.
+
+### 6.4 Catatan IP (login history)
+
+Endpoint `/api/auth/login` menulis `X-Forwarded-For` ke tabel
+`login_history` (lihat `backend/app/modules/auth/router.py`). Pastikan:
+- Nginx FE mengirim `X-Forwarded-For` dan `X-Real-IP` (sudah dikonfig di
+  `frontend/nginx.conf`).
+- Uvicorn jalan dengan `--proxy-headers` (sudah ada di `CMD` Dockerfile).
+- Kalau ada reverse proxy tambahan di depan (Cloudflare, nginx TLS, dll.),
+  pastikan `X-Forwarded-For` berisi IP asli user, bukan IP proxy.
+
+---
+
+## 7. Migrasi Database
+
+Alembic sudah ter-include di image (lihat `requirements.txt`). Jalankan
+upgrade manual:
+
+```bash
+# Naik ke revisi terbaru
+docker compose exec backend alembic upgrade head
+
+# Cek status
+docker compose exec backend alembic current
+
+# Generate revisi baru (opsional; tidak dijalankan di container prod)
+docker compose exec backend alembic revision --autogenerate -m "..."
+```
+
+Database ada di remote (lihat `DATABASE_URL_SYNC`); tidak perlu port-
+forwarding tambahan.
+
+---
+
+## 8. Health Check & Observability
+
+- **`GET /health`** (backend, port 8001): cek DB + Keycloak. Return 503
+  kalau ada yang tidak reachable. Dipakai docker `healthcheck` di compose.
+- **`GET /healthz`** (frontend nginx): static response "ok". Dipakai
+  docker `healthcheck` FE.
+- Log driver: `json-file` dengan rotasi 10 MB × 3 file. Untuk inspeksi:
+
+  ```bash
+  docker compose logs --tail=200 backend
+  docker compose logs --tail=200 frontend
+  ```
+
+---
+
+## 9. Operasi Harian
+
+| Aksi                          | Perintah                                                                  |
+|-------------------------------|---------------------------------------------------------------------------|
+| Start                         | `docker compose up -d`                                                    |
+| Stop                          | `docker compose down`                                                     |
+| Stop + hapus volume           | `docker compose down -v` (JANGAN di prod)                                 |
+| Rebuild satu service          | `docker compose build backend` atau `frontend`                            |
+| Restart setelah config change | `docker compose up -d --force-recreate --build <service>`                 |
+| Tail logs                     | `docker compose logs -f --tail=100`                                       |
+| Eksekusi di dalam container   | `docker compose exec backend sh`                                          |
+| Lihat resource usage          | `docker compose top` atau `docker stats`                                  |
+| Akses shell BE                | `docker compose exec backend bash`                                        |
+
+### Rolling deploy sederhana
+
+```bash
+git pull
+docker compose build --pull         # pull base image terbaru
+docker compose up -d --no-deps --build backend   # recreate BE saja
+docker compose up -d --no-deps --build frontend  # recreate FE
+docker compose run --rm backend alembic upgrade head  # migrasi DB
+```
+
+`--no-deps` mencegah compose memberhentikan service dependen. Frontend
+& backend sama-sama jalan tanpa downtime singkat (BE butuh beberapa detik
+untuk boot).
+
+---
+
+## 10. Troubleshooting
+
+| Gejala                                              | Penyebab umum                                                                              | Solusi                                                                                       |
+|-----------------------------------------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| FE loading terus, tidak ada UI                      | BE tidak start atau `healthcheck` gagal                                                     | `docker compose logs backend`; cek `KEYCLOAK_URL`, `DATABASE_URL`                             |
+| `curl http://localhost:3008/api/health` 502         | Nginx BE upstream (`http://backend:8001`) tidak reachable                                   | `docker compose ps`; pastikan `backend` running & di network `sinf-net`                       |
+| Login gagal: `401 invalid_client`                   | `KEYCLOAK_CLIENT_SECRET` salah                                                              | Reset secret di Keycloak realm → update `backend/.env` → recreate container                   |
+| CORS error di console: "blocked by CORS policy"     | Origin FE tidak ada di `CORS_ORIGINS` BE                                                     | Tambah origin FE ke `CORS_ORIGINS` di `backend/.env`, lalu `docker compose up -d --force-recreate --no-deps --build backend` |
+| Login_history IP selalu `127.0.0.1`                  | `--proxy-headers` tidak aktif / nginx tidak kirim `X-Forwarded-For`                         | Dockerfile sudah pakai `--proxy-headers`; nginx.conf sudah set header. Cek tidak ada proxy tambahan yang strip header. |
+| `npm run build` gagal di dalam container            | `VITE_SINF_AUTH_API_URL` / `VITE_SINF_AUTH_API_PREFIX` salah                                | Build ulang dengan `--build-arg` yang benar (lihat §5.2)                                      |
+| Image rebuild lambat                                | Cache invalidation                                                                           | Cek apakah `requirements.txt` / `package.json` berubah; `docker builder prune` kalau perlu    |
+| Port 3008 sudah dipakai                             | Service lain di host                                                                         | Ubah mapping di `docker-compose.yml`: `"8088:80"` dll.                                        |
+
+### Debug cepat
+
+```bash
+# Cek DNS internal (hostname backend harus resolve dari container FE)
+docker compose exec frontend nslookup backend
+
+# Cek env var yang sampai ke container
+docker compose exec backend env | grep -E '(KEYCLOAK|DATABASE|CORS|OPA)_'
+
+# Cek apakah BE reachable dari FE
+docker compose exec frontend wget -qO- http://backend:8001/health
+```
+
+---
+
+## 11. Production Hardening (checklist)
+
+- [ ] Ganti `env_file` dengan **Docker secrets** atau **Vault** untuk
+      `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_CLIENT_SECRET`, `SMTP_PASS`,
+      password di `DATABASE_URL`.
+- [ ] Pasang reverse proxy TLS (Caddy / nginx / Traefik) di depan
+      `frontend:3008`. Issuance cert Let's Encrypt otomatis (contoh konfig
+      Traefik di luar cakupan dokumen ini).
+- [ ] Set `DEBUG=False` di `.env` BE (default compose sudah override).
+- [ ] Aktifkan **rate limiting** & **WAF rules** di reverse proxy TLS.
+- [ ] Set `CORS_ORIGINS` hanya origin FE produksi, **jangan** `*` atau
+      localhost.
+- [ ] Monitor container (`docker stats`, Prometheus + cAdvisor, atau
+      vendor cloud).
+- [ ] Backup Postgres rutin (`pg_dump` cron ke object storage).
+- [ ] Image tag immutable: ganti `latest` dengan git SHA di `image:`
+      untuk rollback deterministik.
+
+---
+
+## 12. Referensi Cepat
+
+```bash
+# Production
+docker compose up -d --build
+
+# Development
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+# Stop semua
+docker compose down
+
+# Tail logs
+docker compose logs -f
+
+# Rebuild & restart satu service
+docker compose up -d --force-recreate --build backend
+docker compose up -d --force-recreate --build frontend
+
+# Migrasi DB
+docker compose exec backend alembic upgrade head
+
+# Cek health
+curl -fsS http://localhost:3008/healthz
+docker compose exec backend curl -fsS http://127.0.0.1:8001/health
+```
+
+Jika ada perubahan environment atau topologi, update dokumen ini.
