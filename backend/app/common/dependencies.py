@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from jwt import PyJWKClient
 from app.core.config import settings
-from app.core.opa import check_opa_permission
+
 
 security = HTTPBearer()
 
@@ -50,22 +50,6 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Token tidak valid: {str(e)}"
-        )
-
-async def enforce_policy(
-    request: Request,
-    current_user: dict = Depends(get_current_user)
-) -> dict:
-    allowed = await check_opa_permission(
-        user_payload=current_user,
-        path=request.url.path,
-        method=request.method
-    )
-    
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Akses ditolak: Anda tidak memiliki wewenang untuk sumber daya ini"
         )
     
     return current_user
