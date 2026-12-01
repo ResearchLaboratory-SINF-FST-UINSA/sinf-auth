@@ -23,7 +23,7 @@ logger = get_logger(__name__)
 router = APIRouter(
     prefix="/api/admin",
     tags=["Admin Management"],
-    dependencies=[Depends(require_permission("/api/admin"))]
+    dependencies=[Depends(require_permission("admin-panel", "access"))]
 )
 
 # ==================== 1. CRUD ROLES ====================

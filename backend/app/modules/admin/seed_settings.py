@@ -216,14 +216,14 @@ SEEDABLE_ENVS: tuple[SeedSpec, ...] = (
         description="Realm Keycloak. Butuh restart agar URL endpoint Keycloak re-evaluasi.",
     ),
 
-    # ---- opa ----
-    SeedSpec(
-        env_attr="OPA_URL",
-        db_key="opa.url",
-        group="opa",
-        type_="string",
-        description="Base URL Open Policy Agent untuk authorization check.",
-    ),
+    # # ---- opa ----
+    # SeedSpec(
+    #     env_attr="OPA_URL",
+    #     db_key="opa.url",
+    #     group="opa",
+    #     type_="string",
+    #     description="Base URL Open Policy Agent untuk authorization check.",
+    # ),
 )
 
 
