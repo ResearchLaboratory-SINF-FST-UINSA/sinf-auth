@@ -16,8 +16,13 @@ from app.modules.users.health_service import (
 )
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, Role, StudentProfile, EmployeeProfile, User
+from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, Role, StudentProfile, EmployeeProfile, User, UserAppPreference
 from app.modules.users.schemas import StudentProfileCreate, EmployeeProfileCreate, RoleResponse
+from app.modules.users.preferences import (
+    AppPreferencesOut,
+    AppPreferencesUpdate,
+    merge_preferences,
+)
 
 
 router = APIRouter(tags=["Users"])
@@ -76,6 +81,78 @@ async def get_my_profile(
 ):
     service = UserService(db)
     return await service.get_current_profile(current_user["sub"])
+
+
+async def _load_preference(db: AsyncSession, current_user: dict):
+    """Ambil user dari JWT lalu baris preferensi miliknya (bisa None)."""
+    user_res = await db.execute(select(User).where(User.keycloak_id == current_user["sub"]))
+    user = user_res.scalar_one()
+    pref_res = await db.execute(
+        select(UserAppPreference).where(UserAppPreference.user_id == user.id)
+    )
+    return user, pref_res.scalar_one_or_none()
+
+
+@router.get("/me/app-preferences", response_model=AppPreferencesOut)
+async def get_my_app_preferences(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Preferensi tampilan aplikasi milik caller.
+
+    Kalau caller belum pernah menyimpan preferensi, kembalikan default kosong.
+    """
+    _user, existing = await _load_preference(db, current_user)
+    if not existing:
+        return AppPreferencesOut()
+    return AppPreferencesOut(
+        categories=existing.categories or [],
+        app_categories=existing.app_categories or {},
+        favorites=existing.favorites or [],
+        sort_mode=existing.sort_mode,
+        view_mode=existing.view_mode,
+    )
+
+
+@router.put("/me/app-preferences", response_model=AppPreferencesOut)
+async def put_my_app_preferences(
+    payload: AppPreferencesUpdate,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Simpan preferensi tampilan aplikasi (upsert + partial merge).
+
+    Section yang tidak dikirim (None) mempertahankan nilai lama.
+    """
+    user, existing = await _load_preference(db, current_user)
+    current = AppPreferencesOut(
+        categories=(existing.categories or []) if existing else [],
+        app_categories=(existing.app_categories or {}) if existing else {},
+        favorites=(existing.favorites or []) if existing else [],
+        sort_mode=existing.sort_mode if existing else "default",
+        view_mode=existing.view_mode if existing else "grid",
+    )
+    merged = merge_preferences(current, payload)
+    now = int(time.time())
+    if existing:
+        existing.categories = merged.categories
+        existing.app_categories = merged.app_categories
+        existing.favorites = merged.favorites
+        existing.sort_mode = merged.sort_mode
+        existing.view_mode = merged.view_mode
+        existing.updated_at = now
+    else:
+        db.add(UserAppPreference(
+            user_id=user.id,
+            categories=merged.categories,
+            app_categories=merged.app_categories,
+            favorites=merged.favorites,
+            sort_mode=merged.sort_mode,
+            view_mode=merged.view_mode,
+            updated_at=now,
+        ))
+    await db.commit()
+    return merged
 
 
 @router.get("/login-history")
