@@ -411,3 +411,43 @@ docker compose exec backend curl -fsS http://127.0.0.1:8001/health
 ```
 
 Jika ada perubahan environment atau topologi, update dokumen ini.
+
+---
+
+## 13. CI/CD (GitHub Actions)
+
+Repo punya dua workflow di `.github/workflows/`:
+
+| Workflow | Trigger | Isi |
+|---|---|---|
+| `ci.yml` | PR & push ke `dev`/`main` | Validasi: import backend, `npm run lint` (non-blocking), `npm run build`, `docker compose config` untuk semua file compose |
+| `deploy.yml` | push ke `dev`/`main` + manual | Build image → push ke GHCR → (khusus `main`) deploy via SSH |
+
+Tag image di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,frontend}`:
+
+- `dev` — branch `dev`
+- `latest` — branch `main`
+- `sha-<commit>` — tag immutable, **ini yang dipakai saat deploy** (rollback deterministik)
+
+Deploy memakai `docker-compose.release.yml` (file terpisah yang **menarik** image dari GHCR,
+tanpa blok `build:`):
+
+```bash
+# Manual deploy / rollback di server
+cd /home/sinf10/deploy/prod/sinf-auth
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml up -d
+```
+
+Konfigurasi yang dipakai workflow (GitHub repo → Settings → Secrets and variables):
+
+- **Secrets**: `SSH_PRIVATE_KEY` (deploy key), `SSH_KNOWN_HOSTS`
+- **Variables**: `SSH_HOST`, `SSH_USER`, `SSH_PORT`, `DEPLOY_DIR`, `IMAGE_NAMESPACE`
+
+Port produksi diambil dari `.env` di root project: `FE_PORT_PROD=3009`, `BE_PORT_PROD=8002`.
+Stack produksi memakai container `sinf-auth-backend-prod` / `sinf-auth-frontend-prod`
+dan network `sinf-net-prod`, terpisah dari compose dev/staging.
+
+> Deploy otomatis menjalankan `alembic upgrade head` sebelum container restarted.
+> Environment systemd `sinf-auth-backend` / `sinf-auth-frontend` (port 8001/3008) dipakai
+> untuk environment demo/dev dan **tidak** disentuh oleh workflow.
+

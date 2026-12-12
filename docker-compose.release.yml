@@ -1,0 +1,106 @@
+# =============================================================================
+# docker-compose.release.yml — SINF One Gate Auth Node (release / production)
+# -----------------------------------------------------------------------------
+# Berbeda dengan `docker-compose.yml` (yang build image dari source), file ini
+# **menarik** image yang sudah dibangun dan dipush ke GitHub Container Registry
+# oleh workflow `.github/workflows/deploy.yml`.
+#
+# Cara pakai di server:
+#   IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml up -d
+#
+# Image tag:
+#   - `latest`      → branch main (kemudian fallback)
+#   - `dev`         → branch dev
+#   - `sha-<commit>` → tag immutable per commit (dipakai saat deploy, untuk
+#                     rollback deterministik)
+#
+# Environment variables (lihat `backend/app/core/config.py`):
+#   APP_ENV     — production | staging | development
+#   LOG_LEVEL   — DEBUG | INFO | WARNING | ERROR | CRITICAL
+#   LOG_FORMAT  — plain | json
+#
+# Port host diambil dari `.env` di root project:
+#   FE_PORT_PROD=3009  → frontend (nginx) publish ke host
+#   BE_PORT_PROD=8002  → backend publish ke host (api.sinflab.my.id)
+#
+# Namespace image (default = owner repo, lowercase):
+#   IMAGE_NAMESPACE=researchlaboratory-sinf-fst-uinsa
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Backend (FastAPI + uvicorn)
+  # ---------------------------------------------------------------------------
+  backend:
+    image: ghcr.io/${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}/sinf-auth-backend:${IMAGE_TAG:-latest}
+    container_name: sinf-auth-backend-prod
+    restart: unless-stopped
+
+    env_file:
+      - ./backend/.env.production
+      - ./backend/.env
+
+    environment:
+      APP_ENV: "production"
+      HOST: "0.0.0.0"
+      # Port internal container tetap 8001 agar reverse-proxy nginx di FE
+      # (proxy_pass http://backend:8001) tidak perlu diubah.
+      PORT: "8001"
+      LOG_LEVEL: "WARNING"
+      LOG_FORMAT: "json"
+      DEBUG: "False"
+      CORS_ORIGINS: "https://sinflab.my.id,https://notes.4212.my.id,https://api.sinflab.my.id"
+
+    # Publish ke host supaya api.sinflab.my.id bisa dijangkau (reverse-proxy
+    # TLS / Cloudflare tunnel di host). Port internal tetap 8001.
+    ports:
+      - "${BE_PORT_PROD:-8002}:8001"
+
+    networks:
+      - sinf-net-prod
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # Frontend (nginx + reverse-proxy /api → backend)
+  # ---------------------------------------------------------------------------
+  frontend:
+    image: ghcr.io/${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}/sinf-auth-frontend:${IMAGE_TAG:-latest}
+    container_name: sinf-auth-frontend-prod
+    restart: unless-stopped
+
+    ports:
+      - "${FE_PORT_PROD:-3009}:80"
+
+    networks:
+      - sinf-net-prod
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  sinf-net-prod:
+    driver: bridge
+    name: sinf-net-prod

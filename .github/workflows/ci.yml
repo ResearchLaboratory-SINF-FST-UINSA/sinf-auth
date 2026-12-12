@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Compile check
+        run: python -m compileall -q app
+
+      - name: Import check
+        # File .env* di backend tidak di-commit (gitignored) → butuh nilai
+        # placeholder agar Settings() bisa di-instantiate.
+        run: |
+          cat > .env <<'EOF'
+          DATABASE_URL=postgresql+asyncpg://user:pass@127.0.0.1:5432/sinfauth
+          DATABASE_URL_SYNC=postgresql://user:pass@127.0.0.1:5432/sinfauth
+          KEYCLOAK_URL=https://sso.example.com
+          KEYCLOAK_REALM=SINF-UINSA
+          KEYCLOAK_CLIENT_ID=sinf-web-client
+          SMTP_HOST=smtp.example.com
+          SMTP_USER=noreply@example.com
+          SMTP_PASS=placeholder
+          SMTP_FROM_EMAIL=noreply@example.com
+          EOF
+          python -c "import app.main; print('backend import ok')"
+
+  frontend:
+    name: Frontend (node)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        # Lint saat ini masih punya banyak error bawaan repo → non-blocking,
+        # failure tetap terlihat di log tanpa menggagalkan pipeline.
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+        env:
+          VITE_SINF_AUTH_API_URL: /api
+          VITE_SINF_AUTH_API_PREFIX: /api
+
+  compose:
+    name: Compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate compose files
+        run: |
+          # env_file yang di-referensikan compose ada di server tapi gitignored,
+          # jadi dibuatkan placeholder agar `config` tidak gagal.
+          for f in backend/.env backend/.env.production backend/.env.staging backend/.env.development; do
+            [ -f "$f" ] || touch "$f"
+          done
+          # docker-compose.dev.yml hanya overlay → divalidasi bersama base.
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
+          for f in docker-compose.yml docker-compose.staging.yml docker-compose.release.yml; do
+            echo "::group::$f"
+            docker compose -f "$f" config -q
+            echo "::endgroup::"
+          done
