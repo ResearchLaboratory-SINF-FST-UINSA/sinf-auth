@@ -191,6 +191,52 @@ SEEDABLE_ENVS: tuple[SeedSpec, ...] = (
         description="Nama pada header Reply-To.",
     ),
 
+    # ---- monitoring / alerting aplikasi ----
+    # Dibaca per-iteration oleh background monitor health, jadi nilainya
+    # live-update dari Admin UI tanpa restart service.
+    SeedSpec(
+        env_attr="ALERT_ENABLED",
+        db_key="alert.enabled",
+        group="monitoring",
+        type_="boolean",
+        description="Master switch notifikasi email saat status aplikasi berubah.",
+    ),
+    SeedSpec(
+        env_attr="ALERT_EMAILS",
+        db_key="alert.emails",
+        group="monitoring",
+        type_="string",
+        description="Penerima notifikasi, dipisah koma. Kosong = pakai email SysAdmin aktif.",
+    ),
+    SeedSpec(
+        env_attr="ALERT_INTERVAL_MINUTES",
+        db_key="alert.interval_minutes",
+        group="monitoring",
+        type_="number",
+        description="Jarak antar pemeriksaan health background (menit).",
+    ),
+    SeedSpec(
+        env_attr="ALERT_RENOTIFY_HOURS",
+        db_key="alert.renotify_hours",
+        group="monitoring",
+        type_="number",
+        description="Kapan mengulang email pengingat untuk aplikasi yang masih mati (jam).",
+    ),
+    SeedSpec(
+        env_attr="ALERT_NOTIFY_RECOVERY",
+        db_key="alert.notify_recovery",
+        group="monitoring",
+        type_="boolean",
+        description="Kirim email saat aplikasi kembali hidup.",
+    ),
+    SeedSpec(
+        env_attr="ALERT_NOTIFY_DEGRADED",
+        db_key="alert.notify_degraded",
+        group="monitoring",
+        type_="boolean",
+        description="Kirim email saat status aplikasi menjadi gangguan (HTTP non-2xx).",
+    ),
+
     # ---- security / CORS ----
     SeedSpec(
         env_attr="CORS_ORIGINS",

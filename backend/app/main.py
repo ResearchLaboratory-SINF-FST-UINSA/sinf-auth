@@ -30,14 +30,24 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI):
     """Startup: hydrate cache `settings` dari DB agar request pertama
     sudah pakai nilai DB. Update FastAPI.title agar Swagger pakai
-    nama terbaru dari DB (override nilai env default)."""
+    nama terbaru dari DB (override nilai env default).
+
+    Background monitor health juga dinyalakan di sini: task probe
+    dijalankan sebagai asyncio task dan dibatalkan dengan rapi saat
+    shutdown supaya container stop tidak menghasilkan error."""
     from app.core.database import AsyncSessionLocal
     async with AsyncSessionLocal() as session:
         await hydrate_from_db(session)
     # Override FastAPI title/version dengan nilai live dari DB.
     app.title = get_app_name()
     app.version = get_app_version()
-    yield
+
+    from app.modules.users.health_monitor import health_monitor
+    health_monitor.start()
+    try:
+        yield
+    finally:
+        await health_monitor.stop()
 
 
 app = FastAPI(
