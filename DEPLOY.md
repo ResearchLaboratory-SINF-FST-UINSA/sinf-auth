@@ -116,7 +116,8 @@ docker compose exec backend curl -fsS http://127.0.0.1:8001/health
 
 Akses aplikasi:
 - **Frontend**: <http://localhost:3008>
-- **API**: <http://localhost:3008/api/health> (via reverse-proxy nginx FE)
+- **API**: <http://localhost:3008/api/auth/...> (via reverse-proxy nginx FE).
+  Endpoint health backend ada di root `/health` (bukan `/api/health`) — diakses langsung ke backend.
 
 > **Catatan**: `localhost:8001` tidak akan bisa diakses dari host pada
 > mode production karena BE tidak di-publish. Gunakan FE reverse-proxy di
@@ -340,7 +341,7 @@ untuk boot).
 | Gejala                                              | Penyebab umum                                                                              | Solusi                                                                                       |
 |-----------------------------------------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
 | FE loading terus, tidak ada UI                      | BE tidak start atau `healthcheck` gagal                                                     | `docker compose logs backend`; cek `KEYCLOAK_URL`, `DATABASE_URL`                             |
-| `curl http://localhost:3008/api/health` 502         | Nginx BE upstream (`http://backend:8001`) tidak reachable                                   | `docker compose ps`; pastikan `backend` running & di network `sinf-net`                       |
+| `curl http://localhost:8001/health` 502               | Nginx BE upstream (`http://backend:8001`) tidak reachable                                   | `docker compose ps`; pastikan `backend` running & di network `sinf-net`                       |
 | Login gagal: `401 invalid_client`                   | `KEYCLOAK_CLIENT_SECRET` salah                                                              | Reset secret di Keycloak realm → update `backend/.env` → recreate container                   |
 | CORS error di console: "blocked by CORS policy"     | Origin FE tidak ada di `CORS_ORIGINS` BE                                                     | Tambah origin FE ke `CORS_ORIGINS` di `backend/.env`, lalu `docker compose up -d --force-recreate --no-deps --build backend` |
 | Login_history IP selalu `127.0.0.1`                  | `--proxy-headers` tidak aktif / nginx tidak kirim `X-Forwarded-For`                         | Dockerfile sudah pakai `--proxy-headers`; nginx.conf sudah set header. Cek tidak ada proxy tambahan yang strip header. |
@@ -458,7 +459,7 @@ docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
 docker compose -f docker-compose.prod.yml up -d
 curl -fsS http://127.0.0.1:3009/healthz
-curl -fsS http://127.0.0.1:3009/api/health
+curl -fsS http://127.0.0.1:8002/health   # health backend ada di root /health
 curl -fsS http://127.0.0.1:8002/health
 ```
 
