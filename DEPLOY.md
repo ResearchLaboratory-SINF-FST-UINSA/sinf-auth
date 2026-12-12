@@ -28,17 +28,23 @@ dengan konfigurasi env, port, dan konektivitas antar-service.
                                 └──────────────────────────────────┘
 ```
 
-Yang di-expose ke publik hanya port **3008** (frontend). Backend **tidak**
-dipublish ke host — semua akses API lewat reverse-proxy nginx FE. Ini
-mengurangi permukaan serangan (CORS preflight tidak perlu, tidak ada
-`8001` yang bisa di-scan dari internet) dan menyederhanakan konfigurasi CORS.
+Ada **dua deployment** yang hidup bersamaan di host berbeda:
+
+| Deployment | FE (host) | BE (host) | Dijangkau lewat |
+|---|---|---|---|
+| Aktif di 75.75.75.200 (systemd uvicorn + PM2 vite) | **3008** | **8001** | tunnel Cloudflare |
+| Stack produksi Portainer (host lain) | **3009** | **8002** | compose `portainer.env` |
+
+Keduanya hanya dijangkau dari luar lewat tunnel Cloudflare — termination
+ada di sisi Cloudflare, jadi tidak perlu IP publik di host.
 
 ### Pemetaan port
 
 | Service   | Container port | Host port | Publish? | Keterangan                                 |
 |-----------|---------------:|----------:|:--------:|--------------------------------------------|
-| frontend  | 80 (nginx)     | 3008      | ✅       | Akses publik FE & API (lewat reverse-proxy) |
-| backend   | 8001 (uvicorn) | —         | ❌       | Internal docker network; tidak dipublish    |
+| frontend  | 80 (nginx)     | 3008 / 3009 | ✅     | Publish ke host; FE publik lewat tunnel |
+| backend   | 8001 (uvicorn) | 8001 / 8002 | ✅     | Publish ke host; API lewat tunnel |
+| sinf-gate | 8090 (uvicorn) | 8090      | ✅       | Proxy Remote Gateway (gw.sinflab.my.id) |
 | postgres  | 5432           | —         | ❌       | DB **remote** (tidak di-bundle di compose)   |
 | keycloak  | 8080/8443      | —         | ❌       | Keycloak **remote** (sso.sinflab.my.id)     |
 
@@ -117,9 +123,9 @@ Akses aplikasi:
 - **API**: <http://localhost:3008/api/auth/...> (via reverse-proxy nginx FE).
   Endpoint health backend ada di root `/health` (bukan `/api/health`) — diakses langsung ke backend.
 
-> **Catatan**: `localhost:8001` tidak akan bisa diakses dari host pada
-> mode production karena BE tidak di-publish. Gunakan FE reverse-proxy di
-> `localhost:3008/api/*` atau override dengan `docker-compose.dev.yml`.
+> **Catatan**: pada stack produksi BE memang di-publish ke host
+> (`BE_PORT_PROD`, default 8002) karena `api.sinflab.my.id` diakses lewat tunnel
+> Cloudflare. Pada deployment systemd/PM2 port yang dipakai 8001.
 
 ### Mode development (hot-reload)
 
@@ -174,7 +180,19 @@ SMTP_FROM_NAME="One App API"
 SMTP_FROM_EMAIL=noreply@sinflab.my.id
 SMTP_REPLY_TO_NAME="One App API"
 SMTP_MAIL_TEST_TO=test@sinflab.my.id
+
+# Remote Gateway — kredensial gateway terenkripsi (Fernet) + broker sesi
+GATEWAY_SECRET_KEY=…            # Fernet key base64 32 byte; WAJIB di production
+GATEWAY_SERVICE_TOKEN=…         # shared secret dengan service proxy "SINF Gate"
+GATEWAY_SESSION_TTL_MINUTES=15
+GATEWAY_PROXY_BASE_URL=https://gw.sinflab.my.id
 ```
+
+> ⚠️ **Remote Gateway di production**: `GATEWAY_SECRET_KEY` wajib diisi.
+> Kalau kosong saat `APP_ENV=production`, backend **gagal start** dengan
+> pesan jelas — kunci hilang berarti seluruh secret gateway lama tidak
+> bisa didekripsi. Backup nilai ini di tempat yang aman: tanpa kunci,
+> data kredensial tidak dapat dipulihkan.
 
 **Override saat compose up**: beberapa nilai di-override di
 `docker-compose.yml` bagian `environment:` (lihat file). Yang aman di-
@@ -218,13 +236,15 @@ browser user.
 ### 6.1 Frontend ↔ Backend
 
 - FE (nginx) mendengarkan di container port `FE_CONTAINER_PORT` (default 80),
-  dipublish ke host port `FE_PORT_PROD` (default **3009**).
+  dipublish ke host port `FE_PORT_PROD` (default **3009** untuk stack
+  produksi; **3008** untuk deployment systemd/PM2).
 - BE mendengarkan di container port `BACKEND_PORT` (default 8001), dipublish
-  ke host port `BE_PORT_PROD` (default **8002**).
+  ke host port `BE_PORT_PROD` (default **8002** untuk stack produksi;
+  **8001** untuk deployment systemd/PM2).
 - FE & BE berada di docker network `sinf-net` (bridge). Service name
   `backend` adalah hostname internal yang dipakai nginx untuk
   `proxy_pass http://backend:${BACKEND_PORT};`.
-- Browser user request ke `http://host:3009/api/...` → nginx cocok dengan
+- Browser user request ke `http://host:3008/api/...` → nginx cocok dengan
   `location /api/`, proxy ke `http://backend:8001/...` (perhatikan
   trailing slash — tanpa itu nginx akan rewrite path).
 
@@ -239,9 +259,10 @@ browser user.
 
 | Variabel          | Default | Arti                                              |
 |-------------------|---------|---------------------------------------------------|
-| `BE_PORT_PROD`    | 3009 → 8002 | port backend publish ke host (api.sinflab.my.id) |
+| `BE_PORT_PROD`    | 8002    | port backend publish ke host (stack produksi)        |
 | `BACKEND_PORT`    | 8001    | port backend di dalam container                   |
-| `FE_PORT_PROD`    | 3009    | port frontend publish ke host                     |
+| `FE_PORT_PROD`    | 3009    | port frontend publish ke host (stack produksi)      |
+| `GATEWAY_PROXY_PORT` | 8090 | port service proxy "SINF Gate" (gw.sinflab.my.id) |
 | `FE_CONTAINER_PORT` | 80    | port nginx di dalam container                     |
 | `BE_PORT_DEV`     | 8001    | port backend publish ke host (dev)                |
 | `FE_PORT_DEV`     | 3008    | port frontend publish ke host (dev)               |
@@ -303,6 +324,70 @@ docker compose exec backend alembic revision --autogenerate -m "..."
 
 Database ada di remote (lihat `DATABASE_URL_SYNC`); tidak perlu port-
 forwarding tambahan.
+
+### 7.1 Migrasi Remote Gateway (revisi `b2c4d6e8f0a1`)
+
+Membuat 3 tabel baru: `gateways`, `gateway_shares`, `gateway_audit_log`.
+
+```bash
+# 1. Pastikan env GATEWAY_* sudah ter-set sebelum backend start
+#    (lihat §5.1) — key kosong = backend refuse to boot di production
+docker compose up -d backend
+
+# 2. Terapkan migrasi
+docker compose exec backend alembic upgrade head
+
+# 3. Verifikasi
+docker compose exec backend alembic current
+# →  b2c4d6e8f0a1 (head)
+```
+
+> Tabel `gateway_audit_log` sengaja memakai `ON DELETE SET NULL` pada
+> `gateway_id` dan `actor_id`: jejak audit tetap hidup walau gateway atau
+> user dihapus. `gateways.owner_id` memakai `CASCADE` — hapus user = hapus
+> gateway miliknya.
+
+### 7.2 Service proxy "SINF Gate" (sudah ada: `../sinf-gate`)
+
+Tombol "Buka Sesi" membuka URL `{GATEWAY_PROXY_BASE_URL}/session/{token}`.
+Service proxy terpisah (`/home/sinf10/deploy/prod/sinf-gate`) sudah
+mengimplementasikan kontrak itu:
+
+1. Menerima token sesi (JWT HS256, TTL 15 menit, claim `cv` =
+   `credential_version`).
+2. Tukar token → secret lewat `POST /api/gateways/internal/session-exchange`
+   dengan header `X-Service-Token: $GATEWAY_SERVICE_TOKEN`. **Hanya service
+   proxy** yang boleh memanggil endpoint ini; endpoint mengembalikan secret
+   plaintext hanya kepada pemanggil yang lolos.
+3. Menolak token dengan `cv` yang sudah tidak cocok (kredensial di-reset /
+   dirotasi) — ditangani backend.
+4. Membuka shell SSH ke target (adapter `asyncssh`) dan menyalakan web
+   terminal (xterm.js) lewat WebSocket.
+
+```bash
+cd /home/sinf10/deploy/prod/sinf-gate
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8090/healthz
+```
+
+Env (`sinf-gate/.env`):
+
+| Variabel | Nilai | Keterangan |
+|---|---|---|
+| `BACKEND_URL` | `http://127.0.0.1:8001` | backend SINF One Gate |
+| `GATEWAY_SERVICE_TOKEN` | sama dengan backend | shared secret tukar-token |
+
+> **Penting — jaringan**: proxy jalan dengan `network_mode: host`. Dari
+> container dengan jaringan bridge, IP host sendiri (75.75.75.200) di-drop
+> firewall, sehingga proxy tidak bisa menjangkau backend maupun tunnel
+> menjangkau proxy. Dengan host network: backend dijangkau via
+> `127.0.0.1:8001`, dan tunnel (yang juga bridge) bisa menjangkau
+> `75.75.75.200:8090`.
+
+Adapter per tipe gateway: saat ini baru **SSH**. Tipe lain (rdp, db,
+compute, containers, storage, tunnel) dijawab proxy dengan pesan
+"adapter belum tersedia" — menambahkannya berarti menulis adapter baru di
+`sinf-gate/app/`.
 
 ---
 

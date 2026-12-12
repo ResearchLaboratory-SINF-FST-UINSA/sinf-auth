@@ -426,6 +426,8 @@ async def session_exchange(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return SessionExchangeOut(
         gateway_id=gateway.id,
+        gateway_type=gateway.gateway_type,
+        name=gateway.name,
         host=gateway.host,
         port=gateway.port,
         login_username=gateway.login_username,

@@ -177,6 +177,9 @@ class SessionExchangeRequest(BaseModel):
 
 class SessionExchangeOut(BaseModel):
     gateway_id: UUID
+    # Tipe menentukan adapter yang dipakai proxy (ssh, rdp, db, ...).
+    gateway_type: str
+    name: str | None = None
     host: str
     port: int | None = None
     login_username: str | None = None

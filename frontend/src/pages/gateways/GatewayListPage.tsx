@@ -53,13 +53,14 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
 
   const [search, setSearch] = useState("")
   const [formOpen, setFormOpen] = useState(false)
+  const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<Gateway | null>(null)
   const [shareTarget, setShareTarget] = useState<Gateway | null>(null)
   const [credentialTarget, setCredentialTarget] = useState<Gateway | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Gateway | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const items = listQ.data ?? []
+  const items = useMemo(() => listQ.data ?? [], [listQ.data])
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return items
@@ -77,6 +78,13 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
     : gatewayType
       ? GATEWAY_TYPE_LABELS[gatewayType]
       : "Remote Gateway"
+
+  function openForm(gw: Gateway | null) {
+    setEditing(gw)
+    // Remount form supaya isian lama tidak terbawa (form di-reset via key).
+    setFormKey((k) => k + 1)
+    setFormOpen(true)
+  }
 
   async function handleOpenSession(gw: Gateway) {
     setNotice(null)
@@ -139,10 +147,7 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
         actions={
           !isSharedScope ? (
             <Button
-              onClick={() => {
-                setEditing(null)
-                setFormOpen(true)
-              }}
+              onClick={() => openForm(null)}
               className="gap-1.5"
             >
               <Plus className="size-3.5" />
@@ -229,10 +234,7 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
           </p>
           {!isSharedScope && (
             <Button
-              onClick={() => {
-                setEditing(null)
-                setFormOpen(true)
-              }}
+              onClick={() => openForm(null)}
               size="sm"
               className="mt-3 gap-1.5"
             >
@@ -248,10 +250,7 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
               key={gw.id}
               gateway={gw}
               onOpenSession={handleOpenSession}
-              onEdit={(g) => {
-                setEditing(g)
-                setFormOpen(true)
-              }}
+              onEdit={(g) => openForm(g)}
               onShare={setShareTarget}
               onCredential={setCredentialTarget}
               onDelete={setDeleteTarget}
@@ -262,6 +261,7 @@ export default function GatewayListPage({ scope = "mine" }: GatewayListPageProps
       )}
 
       <GatewayFormDialog
+        key={formKey}
         open={formOpen}
         onOpenChange={setFormOpen}
         editing={editing}

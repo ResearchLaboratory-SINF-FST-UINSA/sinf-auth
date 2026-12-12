@@ -65,7 +65,7 @@ export default function AdminGatewayPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [resetTarget, setResetTarget] = useState<Gateway | null>(null)
 
-  const items = listQ.data ?? []
+  const items = useMemo(() => listQ.data ?? [], [listQ.data])
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return items

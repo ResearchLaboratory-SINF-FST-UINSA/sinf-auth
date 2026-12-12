@@ -10,9 +10,12 @@
  *   - Edit: tipe terkunci. Kolom secret tidak bisa diubah di sini —
  *     ganti secret lewat aksi "Putar Kredensial" supaya versi kredensial
  *     naik dan sesi lama otomatis invalid.
+ *
+ * State form di-reset lewat remount: pemanggil memasang `key` yang
+ * berubah tiap kali dialog dibuka (lihat GatewayListPage).
  */
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { AxiosError } from "axios"
 import { Loader2, Copy, Check, TriangleAlert } from "lucide-react"
 import {
@@ -50,53 +53,49 @@ export function GatewayFormDialog({
   editing,
   defaultType = "ssh",
 }: GatewayFormDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+        <GatewayFormBody
+          editing={editing ?? null}
+          defaultType={defaultType}
+          onClose={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function GatewayFormBody({
+  editing,
+  defaultType,
+  onClose,
+}: {
+  editing: Gateway | null
+  defaultType: GatewayType
+  onClose: () => void
+}) {
   const isEdit = Boolean(editing?.id)
   const createMut = useCreateGateway()
   const updateMut = useUpdateGateway()
 
-  const [name, setName] = useState("")
-  const [gatewayType, setGatewayType] = useState<GatewayType>(defaultType)
-  const [subtype, setSubtype] = useState("")
-  const [description, setDescription] = useState("")
-  const [host, setHost] = useState("")
-  const [port, setPort] = useState("")
-  const [loginUsername, setLoginUsername] = useState("")
-  const [credentialType, setCredentialType] = useState<CredentialType>("password")
+  const [name, setName] = useState(editing?.name ?? "")
+  const [gatewayType, setGatewayType] = useState<GatewayType>(
+    editing?.gateway_type ?? defaultType,
+  )
+  const [subtype, setSubtype] = useState(editing?.subtype ?? "")
+  const [description, setDescription] = useState(editing?.description ?? "")
+  const [host, setHost] = useState(editing?.host ?? "")
+  const [port, setPort] = useState(editing?.port ? String(editing.port) : "")
+  const [loginUsername, setLoginUsername] = useState(editing?.login_username ?? "")
+  const [credentialType, setCredentialType] = useState<CredentialType>(
+    editing?.credential_type ?? "password",
+  )
   const [secret, setSecret] = useState("")
-  const [connectionUri, setConnectionUri] = useState("")
+  const [connectionUri, setConnectionUri] = useState(editing?.connection_uri ?? "")
   const [errMsg, setErrMsg] = useState<string | null>(null)
   const [generated, setGenerated] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    setErrMsg(null)
-    setGenerated(null)
-    setCopied(false)
-    if (editing) {
-      setName(editing.name)
-      setGatewayType(editing.gateway_type)
-      setSubtype(editing.subtype ?? "")
-      setDescription(editing.description ?? "")
-      setHost(editing.host)
-      setPort(editing.port ? String(editing.port) : "")
-      setLoginUsername(editing.login_username ?? "")
-      setCredentialType(editing.credential_type ?? "password")
-      setSecret("")
-      setConnectionUri(editing.connection_uri ?? "")
-    } else {
-      setName("")
-      setGatewayType(defaultType)
-      setSubtype("")
-      setDescription("")
-      setHost("")
-      setPort("")
-      setLoginUsername("")
-      setCredentialType("password")
-      setSecret("")
-      setConnectionUri("")
-    }
-  }, [open, editing, defaultType])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -106,7 +105,10 @@ export function GatewayFormDialog({
       return
     }
     const portNum = port.trim() ? Number(port.trim()) : null
-    if (portNum !== null && (Number.isNaN(portNum) || portNum < 1 || portNum > 65535)) {
+    if (
+      portNum !== null &&
+      (Number.isNaN(portNum) || portNum < 1 || portNum > 65535)
+    ) {
       setErrMsg("Port harus berupa angka antara 1 dan 65535.")
       return
     }
@@ -125,7 +127,7 @@ export function GatewayFormDialog({
     try {
       if (isEdit && editing) {
         await updateMut.mutateAsync({ id: editing.id, payload })
-        onOpenChange(false)
+        onClose()
       } else {
         const result = await createMut.mutateAsync({
           ...payload,
@@ -137,7 +139,7 @@ export function GatewayFormDialog({
           setGenerated(result.generated_credential)
           return
         }
-        onOpenChange(false)
+        onClose()
       }
     } catch (err) {
       if (err instanceof AxiosError) {
@@ -165,223 +167,217 @@ export function GatewayFormDialog({
   // Secret sudah dibuat server → tampilkan sekali lalu tutup.
   if (generated) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Kredensial dibuat</DialogTitle>
-            <DialogDescription>
-              Simpan secret ini sekarang. Setelah dialog ditutup, secret hanya
-              bisa diambil kembali lewat tombol "Kredensial".
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
-              <code className="flex-1 break-all font-mono text-xs">
-                {generated}
-              </code>
-              <Button variant="outline" size="sm" onClick={copyGenerated}>
-                {copied ? (
-                  <Check className="size-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="size-3.5" />
-                )}
-                {copied ? "Tersalin" : "Copy"}
-              </Button>
-            </div>
-            <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-              Secret tidak disimpan di plaintext di mana pun kecuali terenkripsi
-              di database.
-            </p>
+      <>
+        <DialogHeader>
+          <DialogTitle>Kredensial dibuat</DialogTitle>
+          <DialogDescription>
+            Simpan secret ini sekarang. Setelah dialog ditutup, secret hanya
+            bisa diambil kembali lewat tombol "Kredensial".
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+            <code className="flex-1 break-all font-mono text-xs">{generated}</code>
+            <Button variant="outline" size="sm" onClick={copyGenerated}>
+              {copied ? (
+                <Check className="size-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
+              {copied ? "Tersalin" : "Copy"}
+            </Button>
           </div>
-          <DialogFooter>
-            <Button onClick={() => onOpenChange(false)}>Saya sudah menyimpan</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+            Secret tidak disimpan di plaintext di mana pun kecuali terenkripsi
+            di database.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose}>Saya sudah menyimpan</Button>
+        </DialogFooter>
+      </>
     )
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit Gateway" : "Tambah Gateway"}</DialogTitle>
-          <DialogDescription>
-            {isEdit
-              ? "Perbarui metadata koneksi. Secret diganti lewat aksi Putar Kredensial."
-              : "Koneksi ini tersimpan di akun Anda. Admin dapat melihat metadata dan mereset kredensial bila Anda lupa, tanpa pernah membaca secret."}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle>{isEdit ? "Edit Gateway" : "Tambah Gateway"}</DialogTitle>
+        <DialogDescription>
+          {isEdit
+            ? "Perbarui metadata koneksi. Secret diganti lewat aksi Putar Kredensial."
+            : "Koneksi ini tersimpan di akun Anda. Admin dapat melihat metadata dan mereset kredensial bila Anda lupa, tanpa pernah membaca secret."}
+        </DialogDescription>
+      </DialogHeader>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="g-name">Nama Koneksi</Label>
+          <Input
+            id="g-name"
+            type="text"
+            placeholder="lab-linux-01.internal"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="g-name">Nama Koneksi</Label>
-            <Input
-              id="g-name"
-              type="text"
-              placeholder="lab-linux-01.internal"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="g-type">Tipe</Label>
-              <select
-                id="g-type"
-                value={gatewayType}
-                onChange={(e) => setGatewayType(e.target.value as GatewayType)}
-                disabled={isEdit}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none disabled:bg-muted/40 disabled:cursor-not-allowed"
-              >
-                {GATEWAY_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {GATEWAY_TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="g-subtype">Varian / OS / Engine</Label>
-              <Input
-                id="g-subtype"
-                type="text"
-                placeholder="Ubuntu 24.04 / PostgreSQL 16"
-                value={subtype}
-                onChange={(e) => setSubtype(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="g-desc">Deskripsi</Label>
-            <Input
-              id="g-desc"
-              type="text"
-              placeholder="Server Praktikum Administrasi Sistem"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="g-host">Host / Endpoint</Label>
-              <Input
-                id="g-host"
-                type="text"
-                placeholder="10.24.10.11"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="g-port">Port (opsional)</Label>
-              <Input
-                id="g-port"
-                type="text"
-                inputMode="numeric"
-                placeholder="22"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="g-user">Username Login di Target</Label>
-            <Input
-              id="g-user"
-              type="text"
-              placeholder="aziz"
-              value={loginUsername}
-              onChange={(e) => setLoginUsername(e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="g-credtype">Jenis Kredensial</Label>
+            <Label htmlFor="g-type">Tipe</Label>
             <select
-              id="g-credtype"
-              value={credentialType}
-              onChange={(e) => setCredentialType(e.target.value as CredentialType)}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none"
+              id="g-type"
+              value={gatewayType}
+              onChange={(e) => setGatewayType(e.target.value as GatewayType)}
+              disabled={isEdit}
+              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none disabled:bg-muted/40 disabled:cursor-not-allowed"
             >
-              {(Object.keys(CREDENTIAL_TYPE_LABELS) as CredentialType[]).map((c) => (
-                <option key={c} value={c}>
-                  {CREDENTIAL_TYPE_LABELS[c]}
+              {GATEWAY_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {GATEWAY_TYPE_LABELS[t]}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="g-secret">
-              {isEdit ? "Kredensial (tidak bisa diubah di sini)" : "Kredensial"}
-            </Label>
+            <Label htmlFor="g-subtype">Varian / OS / Engine</Label>
             <Input
-              id="g-secret"
-              type="password"
-              placeholder={
-                isEdit
-                  ? "Gunakan aksi Putar Kredensial"
-                  : "Kosongkan untuk generate otomatis"
-              }
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              disabled={isEdit}
-              className={isEdit ? "bg-muted/40 cursor-not-allowed" : ""}
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Disimpan terenkripsi di database. Hanya Anda yang bisa melihatnya;
-              admin hanya bisa mereset bila lupa.
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="g-uri">URI Koneksi (opsional, tanpa secret)</Label>
-            <Input
-              id="g-uri"
+              id="g-subtype"
               type="text"
-              placeholder="postgresql://aziz@sql-gw.sinflab.my.id:15432/db"
-              value={connectionUri}
-              onChange={(e) => setConnectionUri(e.target.value)}
+              placeholder="Ubuntu 24.04 / PostgreSQL 16"
+              value={subtype}
+              onChange={(e) => setSubtype(e.target.value)}
             />
           </div>
+        </div>
 
-          {errMsg && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
-              {errMsg}
-            </div>
-          )}
+        <div className="space-y-2">
+          <Label htmlFor="g-desc">Deskripsi</Label>
+          <Input
+            id="g-desc"
+            type="text"
+            placeholder="Server Praktikum Administrasi Sistem"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => onOpenChange(false)}
-              disabled={pending}
-            >
-              Batal
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? (
-                <span className="inline-flex items-center gap-2">
-                  <Loader2 className="size-3.5 animate-spin" />
-                  Menyimpan...
-                </span>
-              ) : isEdit ? (
-                "Simpan Perubahan"
-              ) : (
-                "Tambah Gateway"
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="g-host">Host / Endpoint</Label>
+            <Input
+              id="g-host"
+              type="text"
+              placeholder="10.24.10.11"
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-port">Port (opsional)</Label>
+            <Input
+              id="g-port"
+              type="text"
+              inputMode="numeric"
+              placeholder="22"
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="g-user">Username Login di Target</Label>
+          <Input
+            id="g-user"
+            type="text"
+            placeholder="aziz"
+            value={loginUsername}
+            onChange={(e) => setLoginUsername(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="g-credtype">Jenis Kredensial</Label>
+          <select
+            id="g-credtype"
+            value={credentialType}
+            onChange={(e) => setCredentialType(e.target.value as CredentialType)}
+            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none"
+          >
+            {(Object.keys(CREDENTIAL_TYPE_LABELS) as CredentialType[]).map((c) => (
+              <option key={c} value={c}>
+                {CREDENTIAL_TYPE_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="g-secret">
+            {isEdit ? "Kredensial (tidak bisa diubah di sini)" : "Kredensial"}
+          </Label>
+          <Input
+            id="g-secret"
+            type="password"
+            placeholder={
+              isEdit
+                ? "Gunakan aksi Putar Kredensial"
+                : "Kosongkan untuk generate otomatis"
+            }
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            disabled={isEdit}
+            className={isEdit ? "bg-muted/40 cursor-not-allowed" : ""}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Disimpan terenkripsi di database. Hanya Anda yang bisa melihatnya;
+            admin hanya bisa mereset bila lupa.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="g-uri">URI Koneksi (opsional, tanpa secret)</Label>
+          <Input
+            id="g-uri"
+            type="text"
+            placeholder="postgresql://aziz@sql-gw.sinflab.my.id:15432/db"
+            value={connectionUri}
+            onChange={(e) => setConnectionUri(e.target.value)}
+          />
+        </div>
+
+        {errMsg && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
+            {errMsg}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={pending}
+          >
+            Batal
+          </Button>
+          <Button type="submit" disabled={pending}>
+            {pending ? (
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="size-3.5 animate-spin" />
+                Menyimpan...
+              </span>
+            ) : isEdit ? (
+              "Simpan Perubahan"
+            ) : (
+              "Tambah Gateway"
+            )}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   )
 }

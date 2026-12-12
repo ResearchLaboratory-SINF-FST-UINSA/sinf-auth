@@ -114,6 +114,54 @@ Table login_history {
 }
 
 ////////////////////////////////////////////////////////
+// 5. REMOTE GATEWAY (koneksi milik user, bisa dibagikan)
+////////////////////////////////////////////////////////
+
+Table gateways {
+  id uuid [pk, default: `gen_random_uuid()`]
+  owner_id uuid [not null, note: 'Pemilik gateway']
+  name varchar(120) [not null]
+  gateway_type varchar(30) [not null, note: 'ssh | rdp | db | compute | containers | storage | tunnel']
+  subtype varchar(60) [note: 'Varian/OS/engine']
+  description text
+  host varchar(255) [not null]
+  port int
+  login_username varchar(100) [note: 'User login di target, bukan user SINF']
+  credential_type varchar(20) [note: 'password | private_key | token | none']
+  credential_secret text [note: 'Ciphertext Fernet; hanya owner yang boleh dekripsi']
+  credential_version int [not null, default: 1, note: 'Naik tiap rotasi → sesi lama invalid']
+  credential_updated_at bigint
+  credential_reset_at bigint [note: 'Terisi saat admin reset → owner lihat banner']
+  credential_reset_by uuid [note: 'Admin yang mereset']
+  connection_uri text [note: 'Template koneksi tanpa secret']
+  meta jsonb
+  status varchar(20) [not null, default: 'active']
+  is_active boolean [not null, default: true]
+  created_at bigint [not null, default: `now()`]
+  updated_at bigint [not null, default: `now()`]
+}
+
+Table gateway_shares {
+  id uuid [pk, default: `gen_random_uuid()`]
+  gateway_id uuid [not null]
+  shared_with_id uuid [not null, note: 'Penerima;=share by username']
+  permission varchar(20) [not null, default: 'use', note: 'use = pakai saja, tak boleh edit/hapus/reveal']
+  created_by uuid [not null]
+  created_at bigint [not null, default: `now()`]
+
+  Note: 'Satu gateway bisa dibagikan ke banyak user; unik per (gateway_id, shared_with_id)'
+}
+
+Table gateway_audit_logs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  gateway_id uuid [note: 'SET NULL saat gateway dihapus — jejak audit tetap hidup']
+  actor_id uuid [note: 'SET NULL saat user dihapus']
+  action varchar(40) [not null, note: 'create | update | delete | share | unshare | reveal | rotate | reset_by_admin | session_issued | session_exchange | revoke_sessions']
+  detail text
+  created_at bigint [not null, default: `now()`]
+}
+
+////////////////////////////////////////////////////////
 // RELASI
 ////////////////////////////////////////////////////////
 
@@ -133,3 +181,11 @@ Ref: application_allowed_roles.application_id > external_applications.id
 Ref: application_allowed_roles.role_id > roles.id
 
 Ref: login_history.user_id > users.id
+
+Ref: gateways.owner_id > users.id
+Ref: gateways.credential_reset_by > users.id
+Ref: gateway_shares.gateway_id > gateways.id
+Ref: gateway_shares.shared_with_id > users.id
+Ref: gateway_shares.created_by > users.id
+Ref: gateway_audit_logs.gateway_id > gateways.id
+Ref: gateway_audit_logs.actor_id > users.id
