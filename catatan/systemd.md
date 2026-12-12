@@ -94,3 +94,34 @@ Environment=NODE_ENV=development
 WantedBy=multi-user.target
 ```
 
+
+
+
+Untuk mematikan (stop) service `sinf-auth-backend` dan `sinf-auth-frontend` yang sedang berjalan, ganti kata `restart` menjadi `stop`:
+
+```bash
+sudo systemctl stop sinf-auth-backend sinf-auth-frontend
+
+```
+
+### Perintah Tambahan (Opsional)
+
+* **Mencegah service nyala otomatis saat server reboot:**
+```bash
+sudo systemctl disable sinf-auth-backend sinf-auth-frontend
+
+```
+
+
+* **Mematikan sekaligus menonaktifkan auto-start dalam satu perintah:**
+```bash
+sudo systemctl disable --now sinf-auth-backend sinf-auth-frontend
+
+```
+
+
+* **Memastikan statusnya sudah mati (`inactive`):**
+```bash
+sudo systemctl status sinf-auth-backend sinf-auth-frontend
+
+```

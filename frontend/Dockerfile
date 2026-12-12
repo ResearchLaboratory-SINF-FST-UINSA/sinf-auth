@@ -19,7 +19,9 @@ FROM node:22-alpine AS build
 WORKDIR /app
 
 # Install deps dulu (cache-friendly). `npm ci` butuh package-lock.json.
-COPY package.json package-lock.json
+# Destinasi wajib berakhir dengan "./" — tanpa itu `package.json` tidak ikut
+# ter-copy dan `npm ci` gagal dengan ENOENT.
+COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 # Source code (build arg bisa override env yang dipakai saat build Vite).

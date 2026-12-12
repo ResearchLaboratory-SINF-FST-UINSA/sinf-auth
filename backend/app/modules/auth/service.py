@@ -171,8 +171,9 @@ class AuthService:
 
         # 4. Deteksi Role Berdasarkan Domain Email
         # Contoh: 07020121001@uinsa.ac.id -> Mahasiswa
-        student_match = re.match(r"^(\d{11})@uinsa\.ac\.id$", email.lower())
-        lecturer_match = re.match(r"^[a-zA-Z0-9._%+-]+@uinsa\.ac\.id$", email.lower())
+        normalized_email = email.strip().lower()
+        student_match = re.match(r"^(\d{11})@(?:student\.)?uinsa\.ac\.id$", normalized_email)
+        lecturer_match = re.match(r"^[a-z0-9._%+-]+@uinsa\.ac\.id$", normalized_email)
 
         if student_match:
             role_code = "SINF_Role_Mahasiswa"

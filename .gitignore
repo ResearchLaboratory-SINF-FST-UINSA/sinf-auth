@@ -1,8 +1,9 @@
 # Environment & Secrets
 .env
 .env.local
-.env.*.local
+.env.*
 !.env.example
+portainer.env
 
 # Archives & Temporary Files
 *.tar.gz

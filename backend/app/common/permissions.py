@@ -1,36 +1,52 @@
-from fastapi import Depends, HTTPException, Request, status
+import httpx
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.common.dependencies import get_current_user
-from app.core.opa import check_opa_permission
+from app.core.config import settings
 
-def require_permission(path_override: str = None, action_permission: str = None):
+security = HTTPBearer()
+
+
+def require_permission(resource: str, scope: str = "access"):
     """
-    Dependency FastAPI yang mengirim path + action_permission ke OPA.
-
-    - path_override:       override path yang dikirim ke OPA (default = path
-                           request). Pakai ini bila endpoint dipasang dengan
-                           prefix router dan OPA ingin menerima path ringkas.
-    - action_permission:   permission string (mis. "approve:role_request")
-                           yang akan dicocokkan oleh Rule 2 prodi.rego. Tanpa
-                           parameter ini, hanya Rule 0 (SysAdmin) dan Rule 1
-                           (portal/me) yang bisa match → efektif hanya admin
-                           yang bisa akses endpoint di luar rule 1.
+    Dependency FastAPI yang mengevaluasi izin melalui Keycloak
+    Authorization Services (UMA 2.0 Ticket Grant).
     """
     async def permission_dependency(
-        request: Request,
-        current_user: dict = Depends(get_current_user)
-    ):
-        target_path = path_override or request.url.path
-        allowed = await check_opa_permission(
-            user_payload=current_user,
-            path=target_path,
-            action_permission=action_permission,
-            method=request.method
-        )
-        if not allowed:
+        credentials: HTTPAuthorizationCredentials = Depends(security),
+        current_user: dict = Depends(get_current_user),
+    ) -> dict:
+        audience = settings.KEYCLOAK_AUTHZ_CLIENT_ID or settings.KEYCLOAK_CLIENT_ID
+        payload = {
+            "grant_type": "urn:ietf:params:oauth:grant-type:uma-ticket",
+            "audience": audience,
+            "permission": f"{resource}#{scope}",
+            "response_mode": "decision",
+        }
+        headers = {
+            "Authorization": f"Bearer {credentials.credentials}",
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            try:
+                res = await client.post(
+                    settings.token_endpoint,
+                    data=payload,
+                    headers=headers,
+                )
+            except httpx.RequestError:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Layanan otorisasi Keycloak tidak dapat dihubungi",
+                )
+
+        if res.status_code != 200 or res.json().get("result") is not True:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Akses ditolak: Kebijakan OPA memblokir permintaan ini"
+                detail=f"Akses ditolak untuk resource '{resource}' ({scope})",
             )
+
         return current_user
 
     return permission_dependency
