@@ -438,8 +438,8 @@ Deploy **dilakukan manual** — file `docker-compose.yml` sengaja dibuat tanpa
 1. Registry → add `ghcr.io` (user + PAT scope `read:packages`) → paket ini private.
 2. Stacks → Add stack → upload `docker-compose.yml`.
 3. Environment variables → tempel isi `portainer.env` (satu baris `KEY=VALUE`).
-4. Deploy. Portainer otomatis menambah suffix ke nama container, jadi compose ini
-   tidak bisa dipakai bareng `docker-compose.yml` via CLI.
+4. Deploy. Jangan jalankan stack CLI (`./scripts/deploy.sh`) bersamaan dengan
+   stack Portainer — keduanya bind port 3009/8002 dan akan bentrok.
 
 **b) Lewat CLI di server**
 
@@ -460,7 +460,6 @@ docker compose -f docker-compose.yml run --rm backend alembic upgrade head
 docker compose -f docker-compose.yml up -d
 curl -fsS http://127.0.0.1:3009/healthz
 curl -fsS http://127.0.0.1:8002/health   # health backend ada di root /health
-curl -fsS http://127.0.0.1:8002/health
 ```
 
 Rollback: jalankan perintah yang sama dengan `IMAGE_TAG` commit sebelumnya.
