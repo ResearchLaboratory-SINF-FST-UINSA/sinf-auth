@@ -2,10 +2,6 @@ import { useState, useRef, useEffect, useMemo } from "react"
 import { LanguageToggle } from "@/components/language-toggle"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import {
-  LayoutDashboard,
-  User,
-  AppWindow,
-  ShieldCheck,
   LogOut,
   UserPlus,
   Settings,
@@ -15,20 +11,15 @@ import {
   Check,
   X,
   Search,
-  LayoutGrid,
   ChevronDown,
   ExternalLink,
   CheckCircle2,
+  ShieldCheck,
+  AppWindow,
+  User,
   Users,
   Network,
-  Terminal,
-  Monitor,
-  Database,
-  Cpu,
-  Box,
-  HardDrive,
-  Globe,
-  Share2,
+  LayoutGrid,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -52,6 +43,12 @@ import { useLogout, usePortalApps } from "@/api/hooks"
 import { useAppName, useAppLogo, useAppDescription, useAppVersion } from "@/components/providers/SettingsProvider"
 import { markExplicitLogout } from "@/api/client"
 import { isSysAdmin, readAuthRoles, canAccessApprovals } from "@/lib/permissions"
+import {
+  NAV_ITEMS,
+  GATEWAY_NAV_ITEMS,
+  GATEWAY_SHARED_NAV_ITEM,
+  ADMIN_GATEWAY_NAV_ITEMS,
+} from "@/lib/navigation"
 import {
   filterAppsByUserAccess,
   iconContainerClass,
@@ -126,14 +123,6 @@ function authUserToItem(u: {
   }
 }
 
-// Menu bawaan (route internal FE). 4 menu setelah Role ditambahkan.
-const NAV_ITEMS = [
-  { type: "link" as const, label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-  { type: "link" as const, label: "Profile", path: "/profile", icon: User },
-  { type: "link" as const, label: "All Apps", path: "/apps", icon: AppWindow },
-  { type: "link" as const, label: "Role", path: "/role", icon: ShieldCheck },
-]
-
 // Menu admin — hanya ditampilkan untuk MAIN_Role_SysAdmin / admin / sinf-admin.
 const ADMIN_NAV_ITEMS = [
   // Item pertama mengarah ke /admin (overview) yang menampilkan ringkasan
@@ -160,35 +149,6 @@ const APPROVAL_NAV_ITEMS = [
     path: "/manage/users",
     icon: Users,
   },
-]
-
-// Menu Remote Gateway — 7 tipe koneksi, masing-masing submenu terpisah
-// supaya user bisa melompat langsung ke kategori yang dikejar.
-const GATEWAY_NAV_ITEMS = [
-  { type: "link" as const, label: "SSH Gateway", path: "/gateways/ssh", icon: Terminal },
-  { type: "link" as const, label: "RDP / VNC Desktop", path: "/gateways/rdp", icon: Monitor },
-  { type: "link" as const, label: "Remote DB (SQL)", path: "/gateways/db", icon: Database },
-  { type: "link" as const, label: "Jupyter & Web IDE", path: "/gateways/compute", icon: Cpu },
-  { type: "link" as const, label: "Container & Logs", path: "/gateways/containers", icon: Box },
-  { type: "link" as const, label: "Object Storage", path: "/gateways/storage", icon: HardDrive },
-  { type: "link" as const, label: "Webhook Tunnel", path: "/gateways/tunnel", icon: Globe },
-]
-
-// Gateway yang dibagikan fellow member ke user ini.
-const GATEWAY_SHARED_NAV_ITEM = {
-  type: "link" as const,
-  label: "Dibagikan dengan Saya",
-  path: "/gateways/shared",
-  icon: Share2,
-}
-
-// Menu Remote Gateway untuk admin — semua gateway milik semua user.
-const ADMIN_GATEWAY_NAV_ITEMS = [
-  { type: "link" as const, label: "Semua Gateway", path: "/admin/gateways", icon: LayoutGrid },
-  ...GATEWAY_NAV_ITEMS.map((item) => ({
-    ...item,
-    path: item.path.replace("/gateways/", "/admin/gateways/"),
-  })),
 ]
 
 const GATEWAY_GROUP_KEY = "sidebar-gateway-group-open"
