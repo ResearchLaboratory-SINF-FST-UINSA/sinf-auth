@@ -54,12 +54,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import {
+  qkUsers,
   useAppPreferences,
   usePortalApps,
   usePortalAppsHealth,
   useRefreshPortalAppsHealth,
   useSaveAppPreferences,
 } from "@/api/hooks"
+import { useQueryClient } from "@tanstack/react-query"
 import { useAuthRoles } from "@/hooks/useAuthRoles"
 import type { PortalAppHealth } from "@/api/endpoints/api.service"
 import HealthBadge from "@/components/portal/HealthBadge"
@@ -126,6 +128,7 @@ export default function AppsExplorer() {
   const prefsQ = useAppPreferences()
   const savePrefs = useSaveAppPreferences()
   const refreshHealth = useRefreshPortalAppsHealth()
+  const queryClient = useQueryClient()
   const userRoles = useAuthRoles()
 
   // ── UI state (hanya yang TIDAK disimpan ke server) ───────────────────────
@@ -240,11 +243,24 @@ export default function AppsExplorer() {
   }, [healthSummary])
 
   // ── Aksi preferensi (semua disimpan ke SERVER) ──────────────────────────
+  // Cache ditulis duluan (optimistic) supaya UI terasa instan seperti
+  // versi lama yang menyimpan di localStorage; kalau request ke server
+  // gagal, cache dikembalikan ke nilai sebelumnya.
   const persist = useCallback(
     (next: AppPreferences) => {
-      savePrefs.mutate(next)
+      const previous = queryClient.getQueryData<AppPreferences>(
+        qkUsers.appPreferences,
+      )
+      queryClient.setQueryData(qkUsers.appPreferences, next)
+      savePrefs.mutate(next, {
+        onError: () => {
+          if (previous !== undefined) {
+            queryClient.setQueryData(qkUsers.appPreferences, previous)
+          }
+        },
+      })
     },
-    [savePrefs],
+    [queryClient, savePrefs],
   )
 
   const handleToggleFavorite = useCallback(
@@ -298,10 +314,10 @@ export default function AppsExplorer() {
             </CardDescription>
 
             {/* Ringkasan health + tombol Cek Ulang */}
-            {!isLoading && !isError && healthSummaryText && (
+            {!isLoading && !isError && (
               <div className="flex items-center gap-2 pt-1">
                 <span className="text-xs text-muted-foreground">
-                  {healthSummaryText}
+                  {healthSummaryText || "Status kesehatan belum tersedia"}
                 </span>
                 <Button
                   variant="outline"
