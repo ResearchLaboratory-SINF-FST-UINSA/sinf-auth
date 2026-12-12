@@ -65,7 +65,7 @@ export interface ExternalApplication {
   is_active: boolean
   /** Konfigurasi probe health (lihat backend schemas.py::_HealthFieldsBase). */
   health_enabled: boolean
-  health_url?: string | null
+  health_url: string | null
   health_path: string
   health_timeout_ms: number
   /** Diisi hanya oleh GET /api/admin/apps (pakai selectinload). */
