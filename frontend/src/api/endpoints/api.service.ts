@@ -238,36 +238,26 @@ export interface RoleRequestRow {
 /**
  * Status kesehatan satu aplikasi.
  *
- * Field canonical (dipakai komponen FE) adalah versi camelCase. Alias
- * snake_case (`app_id`, `latency_ms`, ...) sengaja dipertahankan supaya
- * consumer yang mengikuti bentuk raw backend tetap kompatibel — nilainya
- * selalu identik dengan padanan camelCase-nya.
+ * Bentuk FE: camelCase tunggal. Backend mengirim snake_case
+ * (`app_id`, `latency_ms`, ...); pemetaannya dilakukan di
+ * `mapPortalAppHealth()` (layer API), jadi komponen FE hanya pernah
+ * melihat nama field camelCase.
  */
 export interface PortalAppHealth {
-  /** Id aplikasi. Alias: `app_id`. */
+  /** Id aplikasi. */
   appId: string
   status: HealthStatus
-  /** Alias: `latency_ms`. */
   latencyMs: number | null
-  /** Alias: `http_status`. */
   httpStatus: number | null
   message: string
   target: string
-  /** Alias: `checked_at`. */
   checkedAt: number
-
-  app_id: string
-  latency_ms: number | null
-  http_status: number | null
-  checked_at: number
 }
 
 /** Envelope respons `GET /api/portal/apps/health`. */
 export interface PortalHealthResponse {
-  /** Alias: `checked_at`. */
   checkedAt: number
   results: PortalAppHealth[]
-  checked_at: number
 }
 
 /** Bentuk mentah (snake_case) dari backend. */
@@ -314,10 +304,6 @@ function mapPortalAppHealth(raw: RawPortalAppHealth): PortalAppHealth {
     message: raw.message ?? "",
     target: raw.target ?? "",
     checkedAt,
-    app_id: appId,
-    latency_ms: latencyMs,
-    http_status: httpStatus,
-    checked_at: checkedAt,
   }
 }
 
@@ -693,7 +679,6 @@ export const apiService = {
     return {
       checkedAt,
       results: (raw.results ?? []).map(mapPortalAppHealth),
-      checked_at: checkedAt,
     }
   },
 
