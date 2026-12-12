@@ -133,7 +133,7 @@ export default function RegisterPage() {
       setRegisteredEmail(data.email)
       setInfoMessage(
         (res.message ?? "Registrasi berhasil.") +
-          " Kode OTP / magic link sudah dikirim ke email Anda.",
+          " Kode OTP / magic link sudah dikirim ke email Anda. Cek juga FOLDER SPAM!",
       )
       setStep("otp")
     } catch (err) {
@@ -244,7 +244,7 @@ export default function RegisterPage() {
       <div className="space-y-5">
         <div className="text-center text-xs text-muted-foreground">
           Kami mengirim kode OTP ke <span className="font-semibold">{registeredEmail}</span>.
-          Masukkan 6 digit kode, atau klik link pada email untuk verifikasi otomatis.
+          Masukkan 6 digit kode, atau klik link pada email untuk verifikasi otomatis.Cek juga FOLDER SPAM!.
         </div>
 
         {infoMessage && (
@@ -348,7 +348,7 @@ export default function RegisterPage() {
             <Input
               id="username"
               type="text"
-              placeholder="aziz"
+              placeholder="09010623014"
               autoComplete="username"
               aria-invalid={
                 errors.username || usernameCheck.data?.available === false ? true : undefined

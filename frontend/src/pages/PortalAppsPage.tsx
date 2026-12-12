@@ -129,7 +129,8 @@ const AVAILABLE_MODULES: InternalModule[] = [
     shortDesc: "Panel persetujuan pengajuan peran bagi verifikator & approver.",
     fullDesc:
       "Modul sedang dalam optimalisasi skema sinkronisasi token otomatis. Beberapa fungsi peninjauan berkas ditunda sementara.",
-    status: "maintenance",
+    // status: "maintenance",
+    status: "online",
     statusMessage: "Maintenance Terjadwal: Peningkatan performa verifikasi sinkronisasi SSO hingga 23:00 WIB.",
     icon: CheckCircle2,
   },
@@ -141,7 +142,8 @@ const AVAILABLE_MODULES: InternalModule[] = [
     shortDesc: "Konfigurasi terpusat gateway portal dan integrasi OAuth2/OIDC.",
     fullDesc:
       "Layanan konfigurasi server gateway mendeteksi anomali koneksi socket internal dan sedang dipulihkan oleh tim infrastruktur.",
-    status: "down",
+    // status: "down",
+    status: "online",
     statusMessage: "Layanan Offline: Gagal terhubung ke microservice gateway konfigurasi. Tim sedang menangani.",
     icon: Wrench,
   },
@@ -581,22 +583,35 @@ const [currentDate, setCurrentDate] = useState({ dayName: "", fullDate: "" })
         </div>
 
         {/* ─── BAGIAN 1: Modul Yang Tersedia ─── */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold tracking-tight text-foreground flex items-center gap-2">
-              <Blocks className="h-4 w-4 text-primary" /> Modul Sistem
-            </h2>
-            <span className="text-xs text-muted-foreground font-medium">
-              {AVAILABLE_MODULES.length} modul internal terdaftar
+        {/* ─── BAGIAN 1: Modul Yang Tersedia ─── */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-200/80 dark:border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+                <Blocks className="h-3.5 w-3.5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  Modul Sistem
+                </h2>
+              </div>
+            </div>
+
+            <span className="inline-flex items-center rounded-md border border-zinc-200/80 bg-zinc-100/70 px-2 py-0.5 text-[11px] font-medium tabular-nums text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+              {AVAILABLE_MODULES.length} modul terdaftar
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {AVAILABLE_MODULES.map((mod) => (
-              <ModuleCard key={mod.id} module={mod} onNavigate={(path) => navigate(path)} />
+              <ModuleCard
+                key={mod.id}
+                module={mod}
+                onNavigate={(path) => navigate(path)}
+              />
             ))}
           </div>
-        </div>
+        </section>
 
         {/* ─── BAGIAN 2: Aplikasi Yang Tersedia ─── */}
         <Card>

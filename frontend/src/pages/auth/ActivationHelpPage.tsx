@@ -37,7 +37,7 @@ export default function ActivationHelpPage() {
   const appName = useAppName()
   useAuthLayoutMeta(
     "Bantuan Aktivasi",
-    "Tidak menerima kode OTP? Masukkan email Anda untuk mengirim ulang atau ketik kode verifikasi.",
+    "Tidak menerima kode OTP? Masukkan email Anda untuk mengirim ulang atau ketik kode verifikasi. Cek juga FOLDER SPAM!",
   )
 
   const navigate = useNavigate()
@@ -121,7 +121,7 @@ export default function ActivationHelpPage() {
     setInfoMessage(null)
     try {
       const res = await resendMut.mutateAsync({ email: data.email, purpose: "register" })
-      setInfoMessage(res.message ?? "Kode baru telah dikirim ke email Anda.")
+      setInfoMessage(res.message ?? "Kode baru telah dikirim ke email Anda. Cek juga folder spam email")
       setResendCooldown(60) // 60 detik cooldown supaya user tidak spam
     } catch (err) {
       if (err instanceof AxiosError) {
