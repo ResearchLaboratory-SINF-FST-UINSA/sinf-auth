@@ -366,7 +366,11 @@ class HealthMonitor:
         self._task = asyncio.create_task(self.run_forever())
 
     async def stop(self) -> None:
-        """Matikan loop monitor dengan rapi (cancel + await)."""
+        """Matikan loop monitor dengan rapi (cancel + await).
+
+        Error (termasuk `CancelledError` dari cancel yang kita picu)
+        ditelan supaya shutdown container tidak menghasilkan traceback.
+        """
         if self._stop_event is not None:
             self._stop_event.set()
         task, self._task = self._task, None
@@ -375,8 +379,10 @@ class HealthMonitor:
         task.cancel()
         try:
             await task
-        except (asyncio.CancelledError, Exception):
+        except asyncio.CancelledError:
             pass
+        except Exception:
+            logger.exception("health monitor: error saat shutdown")
 
     # -- loop ------------------------------------------------------------
 
