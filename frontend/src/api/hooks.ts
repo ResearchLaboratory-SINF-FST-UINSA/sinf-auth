@@ -66,6 +66,12 @@ import { clearCookie, readCookie, AUTH_COOKIE } from "@/lib/cookies"
 import { markExplicitLogout } from "./client"
 import type { AppPreferences } from "@/lib/appPreferences"
 
+/**
+ * Hook role reaktif diekspor juga dari sini supaya halaman cukup mengimpor
+ * satu modul API. Implementasinya ada di `@/hooks/useAuthRoles`.
+ */
+export { useAuthRoles } from "@/hooks/useAuthRoles"
+
 
 // ======================================================================
 // QUERY KEYS
@@ -396,11 +402,27 @@ export function useDeleteUser() {
 // PORTAL
 // ======================================================================
 
+/**
+ * Daftar aplikasi yang boleh diakses user di portal.
+ *
+ * Catatan (fix bug "aplikasi hilang"):
+ *   - `placeholderData: (previous) => previous` → saat refetch (mis. karena
+ *     token di-refresh atau focus kembali ke tab), data lama tetap tampil
+ *     alih-alih sempat kosong → tidak ada kedipan "aplikasi hilang".
+ *   - `refetchOnWindowFocus` + `refetchInterval` → daftar aplikasi cepat
+ *     sinkron dengan perubahan role/akses di server.
+ *   - `retry: 2` → request yang gagal sesaat (timeout/network blip) tidak
+ *     langsung menghasilkan daftar kosong.
+ */
 export function usePortalApps(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: qkPortal.apps,
     queryFn: () => apiService.getPortalApps(),
     staleTime: 60_000,
+    placeholderData: (previous) => previous,
+    retry: 2,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
     enabled: options?.enabled ?? true,
   })
 }
