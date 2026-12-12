@@ -19,7 +19,7 @@ from app.modules.admin.service import SettingsService, SettingsValidationError
 
 logger = get_logger(__name__)
 
-# Semua endpoint admin diproteksi OPA
+# Semua endpoint admin diproteksi Keycloak Authorization Services (UMA 2.0)
 router = APIRouter(
     prefix="/api/admin",
     tags=["Admin Management"],
@@ -166,7 +166,7 @@ async def sync_app_roles(
 #
 # Tabel `settings` menyimpan key-value konfigurasi runtime (nama situs,
 # SMTP, feature flag) yang dapat diubah dari UI admin. Endpoint di bawah
-# diproteksi OPA — hanya SysAdmin yang boleh list/create/update/delete.
+# diproteksi Keycloak — hanya SysAdmin yang boleh list/create/update/delete.
 # Endpoint publik `GET /api/settings/public` (di bawah router terpisah)
 # mengembalikan subset non-secret untuk kebutuhan FE bootstrap.
 
@@ -308,7 +308,7 @@ async def delete_setting(setting_id: UUID, db: AsyncSession = Depends(get_db)):
 
 # ==================== 5. SETTINGS PUBLIK (untuk FE bootstrap) ===========
 #
-# Endpoint ini TIDAK diproteksi OPA — boleh diakses tanpa auth karena
+# Endpoint ini TIDAK diproteksi — boleh diakses tanpa auth karena
 # hanya mengembalikan setting non-secret. Pakai untuk kebutuhan FE
 # (mis. site name, theme). Secret sama sekali tidak dikembalikan di sini.
 

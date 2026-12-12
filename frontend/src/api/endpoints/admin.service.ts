@@ -5,7 +5,7 @@
  * Dipisahkan dari api.service.ts supaya modul-modul reguler (auth,
  * profile, portal) tidak ikut ke-bundle saat user non-admin membuka
  * aplikasi. Backend SINF memproteksi seluruh endpoint /api/admin/...
- * lewat OPA (`MAIN_Role_SysAdmin`).
+ * lewat Keycloak Authorization Services (`SINF_Role_SysAdmin`).
  *
  * Skema response di-sinkronkan dengan backend/app/modules/admin/schemas.py
  * dan models.py (Role, ExternalApplication, ApplicationAllowedRole).

@@ -22,7 +22,7 @@ router = APIRouter(tags=["Users Management"])
 
 
 # ======================================================================
-# Scope resolver — JWT only (no OPA untuk endpoint management)
+# Scope resolver — JWT only (tidak ada policy engine eksternal)
 # ======================================================================
 
 ADMIN_ROLE_CODES = ("SINF_Role_SysAdmin", "admin", "sinf-admin")

@@ -14,7 +14,7 @@
  *   PUT    /api/admin/roles/{id}
  *   DELETE /api/admin/roles/{id}
  *
- * Endpoint ini dilindungi OPA (SINF_Role_SysAdmin). Error 403/401 dari
+ * Endpoint ini dilindungi Keycloak (SINF_Role_SysAdmin). Error 403/401 dari
  * backend ditampilkan apa adanya di toast/inline-message.
  */
 

@@ -24,7 +24,7 @@ dengan konfigurasi env, port, dan konektivitas antar-service.
                                 │ backend:8001 (uvicorn, internal) │
                                 │  ├─ Postgres remote 75.75.75.200 │
                                 │  ├─ Keycloak remote (HTTPS)      │
-                                │  └─ OPA remote 75.75.75.50:8181  │
+                                │  └─ Keycloak Authz (UMA 2.0)     │
                                 └──────────────────────────────────┘
 ```
 
@@ -41,11 +41,10 @@ mengurangi permukaan serangan (CORS preflight tidak perlu, tidak ada
 | backend   | 8001 (uvicorn) | —         | ❌       | Internal docker network; tidak dipublish    |
 | postgres  | 5432           | —         | ❌       | DB **remote** (tidak di-bundle di compose)   |
 | keycloak  | 8080/8443      | —         | ❌       | Keycloak **remote** (sso.sinflab.my.id)     |
-| opa       | 8181           | —         | ❌       | OPA **remote** (75.75.75.50:8181)           |
 
-> Repo ini tidak menjalankan Postgres / Keycloak / OPA di dalam compose.
+> Repo ini tidak menjalankan Postgres / Keycloak di dalam compose.
 > Semua diasumsikan sudah jalan di host remote yang reachable dari
-> container BE. Lihat `.env` → `DATABASE_URL`, `KEYCLOAK_URL`, `OPA_URL`.
+> container BE. Lihat `.env` → `DATABASE_URL`, `KEYCLOAK_URL`.
 
 ---
 
@@ -59,7 +58,7 @@ mengurangi permukaan serangan (CORS preflight tidak perlu, tidak ada
 │   └── .env                    # Env BE (JANGAN commit ke git)
 ├── frontend/
 │   ├── Dockerfile              # Multi-stage: node build → nginx serve
-│   ├── nginx.conf              # SPA serve + reverse-proxy /api
+│   ├── nginx.conf.template     # SPA serve + reverse-proxy /api (template envsubst)
 │   ├── .dockerignore           # Exclude node_modules, dist, .env
 │   └── .env.production         # (tetap; hanya referensi)
 ├── docker-compose.yml          # Production / staging orchestration
@@ -77,7 +76,6 @@ mengurangi permukaan serangan (CORS preflight tidak perlu, tidak ada
 2. **Akses jaringan** dari host/container ke:
    - Postgres remote `75.75.75.200:5789` (atau host DB sesuai `.env`).
    - Keycloak `https://sso.sinflab.my.id` (atau realm lain).
-   - OPA `http://75.75.75.50:8181` (atau URL OPA Anda).
 3. **File `.env` BE** sudah diisi (lihat [§5](#5-konfigurasi-environment)).
 
 Cek cepat:
@@ -159,9 +157,6 @@ KEYCLOAK_CLIENT_SECRET=…   # sensitif; jangan commit
 KEYCLOAK_ADMIN_CLIENT_ID=sinf-web-admin
 KEYCLOAK_ADMIN_CLIENT_SECRET=…  # sensitif
 
-# OPA
-OPA_URL=http://75.75.75.50:8181
-
 # Postgres (host remote, port 5789)
 DATABASE_URL=postgresql+asyncpg://USER:PASS@75.75.75.200:5789/sinfauthdev
 DATABASE_URL_SYNC=postgresql://USER:PASS@75.75.75.200:5789/sinfauthdev
@@ -222,15 +217,36 @@ browser user.
 
 ### 6.1 Frontend ↔ Backend
 
-- FE (nginx) mendengarkan di container port 80, dipublish ke host port
-  **3008**.
-- BE mendengarkan di container port 8001, **tidak dipublish** ke host.
+- FE (nginx) mendengarkan di container port `FE_CONTAINER_PORT` (default 80),
+  dipublish ke host port `FE_PORT_PROD` (default **3009**).
+- BE mendengarkan di container port `BACKEND_PORT` (default 8001), dipublish
+  ke host port `BE_PORT_PROD` (default **8002**).
 - FE & BE berada di docker network `sinf-net` (bridge). Service name
   `backend` adalah hostname internal yang dipakai nginx untuk
-  `proxy_pass http://backend:8001;`.
-- Browser user request ke `http://host:3008/api/...` → nginx cocok dengan
+  `proxy_pass http://backend:${BACKEND_PORT};`.
+- Browser user request ke `http://host:3009/api/...` → nginx cocok dengan
   `location /api/`, proxy ke `http://backend:8001/...` (perhatikan
   trailing slash — tanpa itu nginx akan rewrite path).
+
+> **Semua port bisa diubah lewat env, tidak ada yang dikunci di Dockerfile /
+> compose.** Kalau `BACKEND_PORT` diubah, nilai yang sama otomatis dipakai
+> oleh nginx (lewat env `BACKEND_PORT` di container frontend) karena
+> `frontend/nginx.conf.template` di-render oleh `envsubst` saat container
+> start. `FE_CONTAINER_PORT` harus diubah **bersama** `FE_PORT_PROD` kalau
+> mau memindahkan port internal FE.
+
+### 6.1.1 Variabel port
+
+| Variabel          | Default | Arti                                              |
+|-------------------|---------|---------------------------------------------------|
+| `BE_PORT_PROD`    | 3009 → 8002 | port backend publish ke host (api.sinflab.my.id) |
+| `BACKEND_PORT`    | 8001    | port backend di dalam container                   |
+| `FE_PORT_PROD`    | 3009    | port frontend publish ke host                     |
+| `FE_CONTAINER_PORT` | 80    | port nginx di dalam container                     |
+| `BE_PORT_DEV`     | 8001    | port backend publish ke host (dev)                |
+| `FE_PORT_DEV`     | 3008    | port frontend publish ke host (dev)               |
+| `FE_PORT_STAGING` | 3009    | port frontend publish ke host (staging)            |
+| `BACKEND_PORT_STAGING` | 8002 | port backend di dalam container (staging)      |
 
 ### 6.2 Backend ↔ layanan remote
 
@@ -238,7 +254,6 @@ browser user.
 |-------------------|-------------------------|--------------------------|
 | Postgres          | `75.75.75.200:5789`     | `DATABASE_URL`, `_SYNC`  |
 | Keycloak          | `sso.sinflab.my.id:443` | `KEYCLOAK_URL`           |
-| OPA               | `75.75.75.50:8181`      | `OPA_URL`                |
 
 Container BE langsung keluar ke internet/Intranet (default behavior docker
 bridge). Tidak ada NAT service tambahan. Pastikan **firewall host** tidak
@@ -263,7 +278,7 @@ http://localhost:3008` — pastikan nilai itu ada di `CORS_ORIGINS`.
 Endpoint `/api/auth/login` menulis `X-Forwarded-For` ke tabel
 `login_history` (lihat `backend/app/modules/auth/router.py`). Pastikan:
 - Nginx FE mengirim `X-Forwarded-For` dan `X-Real-IP` (sudah dikonfig di
-  `frontend/nginx.conf`).
+  `frontend/nginx.conf.template`).
 - Uvicorn jalan dengan `--proxy-headers` (sudah ada di `CMD` Dockerfile).
 - Kalau ada reverse proxy tambahan di depan (Cloudflare, nginx TLS, dll.),
   pastikan `X-Forwarded-For` berisi IP asli user, bukan IP proxy.
@@ -356,7 +371,7 @@ untuk boot).
 docker compose exec frontend nslookup backend
 
 # Cek env var yang sampai ke container
-docker compose exec backend env | grep -E '(KEYCLOAK|DATABASE|CORS|OPA)_'
+docker compose exec backend env | grep -E '(KEYCLOAK|DATABASE|CORS)_'
 
 # Cek apakah BE reachable dari FE
 docker compose exec frontend wget -qO- http://backend:8001/health

@@ -4,8 +4,9 @@
  * Guard FE-side untuk halaman /admin/*. Mengandalkan klaim JWT (groups /
  * realm_access.roles) untuk memutuskan visibilitas menu & akses halaman.
  *
- * Backend OPA (prodi.authz) adalah authoritative — bila FE di-bypass,
- * request tetap ditolak oleh require_permission("/api/admin") di router.
+ * Backend (Keycloak Authorization Services) adalah authoritative — bila FE
+ * di-bypass, request tetap ditolak oleh require_permission("admin-panel")
+ * di router.
  */
 
 import type { ReactNode } from "react"

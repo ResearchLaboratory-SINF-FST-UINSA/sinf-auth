@@ -117,7 +117,7 @@ const AVAILABLE_MODULES: InternalModule[] = [
     version: "v1.8.2",
     shortDesc: "Manajemen hak akses, katalog role, dan pengajuan izin.",
     fullDesc:
-      "Pengelolaan role dinamis berbasis OPA Policy, permohonan delegasi hak akses ke pengelola lab atau prodi, dan audit trail perizinan akun.",
+      "Pengelolaan role dinamis berbasis Keycloak Authorization Services, permohonan delegasi hak akses ke pengelola lab atau prodi, dan audit trail perizinan akun.",
     status: "online",
     icon: ShieldCheck,
   },

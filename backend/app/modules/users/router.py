@@ -55,20 +55,17 @@ async def get_my_role_requests(
     return await repo.get_role_requests_by_user(user.id)
 
 
-# @router.get("/pending-approvals", dependencies=[Depends(require_permission("/api/users/pending-approvals", action_permission="read:role_request"))])
 @router.get("/pending-approvals", dependencies=[Depends(require_permission("role-request", "read:role_request"))])
 async def get_pending_approvals(db: AsyncSession = Depends(get_db)):
     service = UserService(db)
     return await service.repo.get_pending_role_requests()
 
-# @router.get("/processed-approvals", dependencies=[Depends(require_permission("/api/users/pending-approvals", action_permission="read:role_request"))])
 @router.get("/processed-approvals", dependencies=[Depends(require_permission("role-request", "read:role_request"))])
 async def get_processed_approvals(db: AsyncSession = Depends(get_db)):
     """Riwayat role request yang sudah di-approve/rejected (untuk tab Riwayat di FE)."""
     service = UserService(db)
     return await service.repo.get_processed_role_requests()
 
-# @router.post("/approve-role", dependencies=[Depends(require_permission("/api/users/approve-role", action_permission="approve:role_request"))])
 @router.post("/approve-role", dependencies=[Depends(require_permission("role-request", "approve:role_request"))])
 async def approve_role(
     payload: RoleApprovalAction,
@@ -163,8 +160,6 @@ async def get_my_applications(
 
 @portal_router.get("/apps")
 async def get_my_applications(
-    # current_user: dict = Depends(require_permission("/api/portal/apps")),
-    # current_user: dict = Depends(require_permission("portal-apps", "access")),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):

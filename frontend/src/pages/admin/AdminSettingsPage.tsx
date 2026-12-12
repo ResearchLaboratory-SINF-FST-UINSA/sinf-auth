@@ -20,7 +20,7 @@
  *   DELETE /api/admin/settings/{id}
  *   GET    /api/settings/public                  (no-auth, non-secret only)
  *
- * Endpoint admin dilindungi OPA (SINF_Role_SysAdmin).
+ * Endpoint admin dilindungi Keycloak (SINF_Role_SysAdmin).
  */
 
 import { useMemo, useState } from "react"

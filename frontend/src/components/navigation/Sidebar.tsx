@@ -128,7 +128,7 @@ const NAV_ITEMS = [
 // Menu admin — hanya ditampilkan untuk MAIN_Role_SysAdmin / admin / sinf-admin.
 const ADMIN_NAV_ITEMS = [
   // Item pertama mengarah ke /admin (overview) yang menampilkan ringkasan
-  // tab + warning OPA. Item sisanya langsung ke child route.
+  // tab + warning otorisasi. Item sisanya langsung ke child route.
   { type: "link" as const, label: "Admin Overview", path: "/admin", icon: LayoutGrid },
   { type: "link" as const, label: "Admin Roles", path: "/admin/roles", icon: ShieldCheck },
   { type: "link" as const, label: "Admin Apps", path: "/admin/apps", icon: AppWindow },

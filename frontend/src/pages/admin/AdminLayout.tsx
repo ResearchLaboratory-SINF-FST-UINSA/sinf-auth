@@ -5,8 +5,8 @@
  *   - PageHeader dengan breadcrumb ke "Admin"
  *   - Tabs untuk navigasi sub-halaman: Roles & External Apps
  *
- * Dilindungi AdminGuard (cek SINF_Role_SysAdmin di JWT). Backend OPA tetap
- * authoritative.
+ * Dilindungi AdminGuard (cek SINF_Role_SysAdmin di JWT). Backend Keycloak
+ * tetap authoritative.
  */
 
 import { NavLink, Outlet, useLocation } from "react-router-dom"
@@ -97,7 +97,7 @@ function OverviewCards() {
             <p className="font-medium">Peran (Roles)</p>
             <CardDescription>
               Daftar peran yang tersedia untuk pengguna. Setiap peran
-              menentukan izin (permission) yang diberikan oleh OPA saat
+              menentukan izin (permission) yang diberikan oleh Keycloak saat
               pengguna meminta akses ke endpoint.
             </CardDescription>
           </div>
@@ -146,7 +146,7 @@ function OverviewCards() {
           <CircleAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="text-xs text-muted-foreground space-y-1">
             <p>
-              Halaman ini terlindungi OPA. Hanya pengguna dengan peran
+              Halaman ini terlindungi Keycloak. Hanya pengguna dengan peran
               <code className="mx-1 px-1 py-0.5 rounded bg-muted-foreground/10">
                 SINF_Role_SysAdmin
               </code>
@@ -157,7 +157,7 @@ function OverviewCards() {
               <code className="mx-1 px-1 py-0.5 rounded bg-muted-foreground/10">
                 /api/admin/...
               </code>
-              yang diamankan oleh kebijakan OPA prodi.
+              yang diamankan oleh Keycloak Authorization Services.
             </p>
           </div>
         </CardContent>

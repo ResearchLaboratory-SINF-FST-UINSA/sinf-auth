@@ -9,7 +9,7 @@
  *
  * Hanya dipakai untuk:
  *   - Visibility menu sidebar (mis. sembunyikan /admin dari non-SysAdmin).
- *   - Guard ringan di FE; backend OPA tetap authoritative.
+ *   - Guard ringan di FE; backend Keycloak tetap authoritative.
  */
 
 import { AUTH_COOKIE, readCookie } from "@/lib/cookies"

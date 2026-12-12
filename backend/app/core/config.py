@@ -71,8 +71,6 @@ class Settings(BaseSettings):
     KEYCLOAK_ADMIN_CLIENT_ID: str = "admin-cli"
     KEYCLOAK_ADMIN_CLIENT_SECRET: str = ""
 
-    OPA_URL: str = "http://75.75.75.50:8181"
-
     # SSO (OIDC Authorization Code flow via Keycloak hosted login page).
     # `SSO_REDIRECT_URI` = URL callback BE yang harus didaftarkan di
     # Keycloak client. `FRONTEND_BASE_URL` = origin FE yang menerima token

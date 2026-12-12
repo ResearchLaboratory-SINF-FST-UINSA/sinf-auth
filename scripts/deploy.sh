@@ -99,5 +99,5 @@ for _ in $(seq 1 30); do
 done
 
 curl -fsS "http://127.0.0.1:${FE_PORT}/healthz" && echo " <- FE ok"
-curl -fsS "http://127.0.0.1:${FE_PORT}/api/health" && echo " <- API via FE ok"
+curl -fsS "http://127.0.0.1:${FE_PORT}/api/settings/public" && echo " <- API via FE ok"
 curl -fsS "http://127.0.0.1:${BE_PORT}/health" && echo " <- API direct ok"

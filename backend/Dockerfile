@@ -77,10 +77,6 @@ WORKDIR /app
 COPY --from=deps /opt/venv /opt/venv
 COPY --chown=sinf:sinf . /app
 
-# Policies (Rego) dipakai OPA sidecar/remote — tetap dicopy supaya app bisa
-# load saat debug.
-COPY --chown=sinf:sinf policies /app/policies
-
 USER sinf
 
 EXPOSE ${APP_PORT}
