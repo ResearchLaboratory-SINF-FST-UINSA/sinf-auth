@@ -429,22 +429,34 @@ Image disimpan di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,
 - `latest` — branch `main`
 - `sha-<commit>` — tag immutable per commit (paling aman untuk deploy)
 
-Deploy **dilakukan manual di server** memakai `docker-compose.prod.yml` (file terpisah yang
-menarik image dari GHCR, tanpa blok `build:` — tidak ada proses build di server):
+Deploy **dilakukan manual** — file `docker-compose.prod.yml` sengaja dibuat tanpa
+`env_file:` sehingga bisa dipakai dua tempat:
+
+**a) Lewat Portainer (UI)**
+
+1. Registry → add `ghcr.io` (user + PAT scope `read:packages`) → paket ini private.
+2. Stacks → Add stack → upload `docker-compose.prod.yml`.
+3. Environment variables → tempel isi `portainer.env` (satu baris `KEY=VALUE`).
+4. Deploy. Portainer otomatis menambah suffix ke nama container, jadi compose ini
+   tidak bisa dipakai bareng `docker-compose.prod.yml` via CLI.
+
+**b) Lewat CLI di server**
 
 ```bash
 cd /home/sinf10/deploy/prod/sinf-auth
+export GHCR_TOKEN=<PAT read:packages>
+./scripts/deploy.sh sha-<commit>    # skrip: pull → migrasi → up → health check
+```
 
-# Cara cepat (login → pull → migrasi → up → health check)
-export GHCR_TOKEN=<PAT dengan scope read:packages>
-./scripts/deploy.sh sha-<commit>
+Manual per langkah:
 
-# Manual, per langkah
+```bash
 echo "$GHCR_TOKEN" | docker login ghcr.io -u labsifst --password-stdin
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml pull
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml up -d
-docker compose -f docker-compose.prod.yml ps
+set -a; . backend/.env.production; . backend/.env; . .env; set +a   # env → shell
+export IMAGE_TAG=sha-<commit>
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
+docker compose -f docker-compose.prod.yml up -d
 curl -fsS http://127.0.0.1:3009/healthz
 curl -fsS http://127.0.0.1:3009/api/health
 curl -fsS http://127.0.0.1:8002/health
@@ -452,9 +464,12 @@ curl -fsS http://127.0.0.1:8002/health
 
 Rollback: jalankan perintah yang sama dengan `IMAGE_TAG` commit sebelumnya.
 
-Paket GHCR ini **private** → server butuh login. Buat PAT di GitHub
-(`Settings → Developer settings → Personal access tokens`) dengan scope
-`read:packages` (atau `read:packages` + `write:packages` kalau nanti push manual).
+Variabel yang **wajib** diisi (compose menolak deploy dengan pesan jelas):
+`DATABASE_URL`, `DATABASE_URL_SYNC`, `KEYCLOAK_CLIENT_SECRET`,
+`KEYCLOAK_ADMIN_CLIENT_SECRET`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL`.
+
+Paket GHCR **private** → butuh PAT dari GitHub
+(`Settings → Developer settings → Personal access tokens`) dengan scope `read:packages`.
 
 Konfigurasi GitHub yang dipakai workflow:
 

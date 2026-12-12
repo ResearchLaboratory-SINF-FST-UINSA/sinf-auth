@@ -10,9 +10,11 @@
 #   ./scripts/deploy.sh sha-<commit>        # tag immutable (disarankan)
 #   IMAGE_TAG=dev ./scripts/deploy.sh       # tag lain
 #
-# Butuh:
-#   - docker & docker compose v2
-#   - login GHCR (paket private): export GHCR_TOKEN=<PAT read:packages>
+# Konfigurasi backend diambil dari file di server (tidak di-commit):
+#   backend/.env.production  → default produksi
+#   backend/.env             → override/secret lokal
+# File tersebut diekspor jadi environment variables, lalu dibaca
+# `docker-compose.prod.yml` (compose yang sama dipakai di Portainer).
 # =============================================================================
 set -euo pipefail
 
@@ -29,12 +31,40 @@ if [ ! -f "$COMPOSE_FILE" ]; then
 fi
 
 # --- env yang wajib ada di server (tidak di-commit) --------------------------
-for f in backend/.env backend/.env.production .env; do
+for f in backend/.env.production backend/.env .env; do
   if [ ! -f "$f" ]; then
     echo "ERROR: file env '$f' belum ada di server" >&2
     exit 1
   fi
 done
+
+# --- muat env file ke shell (file terakhir menimpa) --------------------------
+# Hanya baris KEY=VALUE; komentar dan baris kosong diabaikan.
+load_env_file() {
+  local file="$1"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"   # trim kiri
+    [ -z "$line" ] && continue
+    case "$line" in \#*) continue ;; esac
+    case "$line" in *=*) ;; *) continue ;; esac
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"       # trim kanan key
+    value="${value#"${value%%[![:space:]]*}"}"  # trim kiri value
+    value="${value%"${value##*[![:space:]]}"}"  # trim kanan value
+    # buang komentar inline & tanda kutip pembungkus
+    value="${value%% #*}"
+    value="${value%\"}"; value="${value#\"}"
+    value="${value%\'}"; value="${value#\'}"
+    export "$key=$value"
+  done < "$file"
+}
+
+load_env_file backend/.env.production
+load_env_file backend/.env
+load_env_file .env
+
+export IMAGE_TAG IMAGE_NAMESPACE
 
 # --- login GHCR -------------------------------------------------------------
 if [ -n "${GHCR_TOKEN:-}" ]; then
@@ -43,8 +73,6 @@ if [ -n "${GHCR_TOKEN:-}" ]; then
 else
   echo "==> Lewati login GHCR (GHCR_TOKEN tidak diset)"
 fi
-
-export IMAGE_TAG IMAGE_NAMESPACE
 
 echo "==> Pull image tag ${IMAGE_TAG}"
 docker compose -f "$COMPOSE_FILE" pull
@@ -59,10 +87,8 @@ echo "==> Status container"
 docker compose -f "$COMPOSE_FILE" ps
 
 # --- health check -----------------------------------------------------------
-FE_PORT=$(grep -E '^FE_PORT_PROD=' .env | cut -d= -f2 | tr -d '"' || true)
-BE_PORT=$(grep -E '^BE_PORT_PROD=' .env | cut -d= -f2 | tr -d '"' || true)
-FE_PORT="${FE_PORT:-3009}"
-BE_PORT="${BE_PORT:-8002}"
+FE_PORT="${FE_PORT_PROD:-3009}"
+BE_PORT="${BE_PORT_PROD:-8002}"
 
 echo "==> Health check (FE ${FE_PORT}, BE ${BE_PORT})"
 for _ in $(seq 1 30); do
