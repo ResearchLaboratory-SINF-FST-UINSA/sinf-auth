@@ -23,6 +23,8 @@ from app.modules.users.models import (
     ApplicationAllowedRole,
     LoginHistory,
     EmailVerification,
+    UserAppPreference,
+    AppHealthState,
 )
 from app.modules.gateways.models import (
     Gateway,
