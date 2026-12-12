@@ -103,3 +103,14 @@ jobs:
             docker compose -f "$f" config -q
             echo "::endgroup::"
           done
+
+      - name: Validate Portainer stack
+        env:
+          DATABASE_URL: postgresql+asyncpg://user:pass@127.0.0.1:5432/sinfauth
+          DATABASE_URL_SYNC: postgresql://user:pass@127.0.0.1:5432/sinfauth
+          KEYCLOAK_CLIENT_SECRET: placeholder
+          KEYCLOAK_ADMIN_CLIENT_SECRET: placeholder
+          SMTP_USER: noreply@example.com
+          SMTP_PASS: placeholder
+          SMTP_FROM_EMAIL: noreply@example.com
+        run: docker compose -f docker-compose.portainer.yml config -q
