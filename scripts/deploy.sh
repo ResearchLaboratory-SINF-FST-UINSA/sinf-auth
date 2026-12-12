@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# =============================================================================
+# scripts/deploy.sh — deploy SINF One Gate Auth Node dari image GHCR
+# -----------------------------------------------------------------------------
+# Build image dilakukan oleh GitHub Actions (`.github/workflows/build.yml`).
+# Script ini hanya menarik image yang sudah jadi lalu menjalankan stack.
+#
+# Pakai:
+#   ./scripts/deploy.sh                     # tag default (latest)
+#   ./scripts/deploy.sh sha-<commit>        # tag immutable (disarankan)
+#   IMAGE_TAG=dev ./scripts/deploy.sh       # tag lain
+#
+# Butuh:
+#   - docker & docker compose v2
+#   - login GHCR (paket private): export GHCR_TOKEN=<PAT read:packages>
+# =============================================================================
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+COMPOSE_FILE="docker-compose.prod.yml"
+IMAGE_TAG="${1:-${IMAGE_TAG:-latest}}"
+IMAGE_NAMESPACE="${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}"
+
+if [ ! -f "$COMPOSE_FILE" ]; then
+  echo "ERROR: $COMPOSE_FILE tidak ditemukan (jalankan dari root repo)" >&2
+  exit 1
+fi
+
+# --- env yang wajib ada di server (tidak di-commit) --------------------------
+for f in backend/.env backend/.env.production .env; do
+  if [ ! -f "$f" ]; then
+    echo "ERROR: file env '$f' belum ada di server" >&2
+    exit 1
+  fi
+done
+
+# --- login GHCR -------------------------------------------------------------
+if [ -n "${GHCR_TOKEN:-}" ]; then
+  echo "==> Login ke ghcr.io sebagai ${GHCR_USER:-labsifst}"
+  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER:-labsifst}" --password-stdin
+else
+  echo "==> Lewati login GHCR (GHCR_TOKEN tidak diset)"
+fi
+
+export IMAGE_TAG IMAGE_NAMESPACE
+
+echo "==> Pull image tag ${IMAGE_TAG}"
+docker compose -f "$COMPOSE_FILE" pull
+
+echo "==> Migrasi database (alembic upgrade head)"
+docker compose -f "$COMPOSE_FILE" run --rm backend alembic upgrade head
+
+echo "==> Start / recreate container"
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
+
+echo "==> Status container"
+docker compose -f "$COMPOSE_FILE" ps
+
+# --- health check -----------------------------------------------------------
+FE_PORT=$(grep -E '^FE_PORT_PROD=' .env | cut -d= -f2 | tr -d '"' || true)
+BE_PORT=$(grep -E '^BE_PORT_PROD=' .env | cut -d= -f2 | tr -d '"' || true)
+FE_PORT="${FE_PORT:-3009}"
+BE_PORT="${BE_PORT:-8002}"
+
+echo "==> Health check (FE ${FE_PORT}, BE ${BE_PORT})"
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:${FE_PORT}/healthz" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+
+curl -fsS "http://127.0.0.1:${FE_PORT}/healthz" && echo " <- FE ok"
+curl -fsS "http://127.0.0.1:${FE_PORT}/api/health" && echo " <- API via FE ok"
+curl -fsS "http://127.0.0.1:${BE_PORT}/health" && echo " <- API direct ok"

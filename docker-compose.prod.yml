@@ -1,18 +1,18 @@
 # =============================================================================
-# docker-compose.release.yml — SINF One Gate Auth Node (release / production)
+# docker-compose.prod.yml — SINF One Gate Auth Node (production, pull image)
 # -----------------------------------------------------------------------------
-# Berbeda dengan `docker-compose.yml` (yang build image dari source), file ini
-# **menarik** image yang sudah dibangun dan dipush ke GitHub Container Registry
-# oleh workflow `.github/workflows/deploy.yml`.
+# File ini dipakai di server. TIDAK ada blok `build:` — image SELURUHNYA
+# dibangun oleh GitHub Actions (`.github/workflows/build.yml`) lalu di-push ke
+# GitHub Container Registry. Di server cukup `pull` + `up`.
 #
-# Cara pakai di server:
-#   IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml up -d
+# Cara pakai:
+#   ./scripts/deploy.sh                     # helper: pull → migrate → up
+#   IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml up -d
 #
 # Image tag:
-#   - `latest`      → branch main (kemudian fallback)
+#   - `latest`      → branch main
 #   - `dev`         → branch dev
-#   - `sha-<commit>` → tag immutable per commit (dipakai saat deploy, untuk
-#                     rollback deterministik)
+#   - `sha-<commit>` → tag immutable per commit (paling aman, untuk rollback)
 #
 # Environment variables (lihat `backend/app/core/config.py`):
 #   APP_ENV     — production | staging | development
@@ -25,6 +25,10 @@
 #
 # Namespace image (default = owner repo, lowercase):
 #   IMAGE_NAMESPACE=researchlaboratory-sinf-fst-uinsa
+#
+# File env yang dibutuhkan (sudah ada di server, tidak di-commit):
+#   backend/.env            → secret & override lokal (gitignored)
+#   backend/.env.production → default production (gitignored, lihat .env.example)
 # =============================================================================
 
 services:

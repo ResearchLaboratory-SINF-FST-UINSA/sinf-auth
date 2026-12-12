@@ -98,7 +98,7 @@ jobs:
           done
           # docker-compose.dev.yml hanya overlay → divalidasi bersama base.
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
-          for f in docker-compose.yml docker-compose.staging.yml docker-compose.release.yml; do
+          for f in docker-compose.yml docker-compose.staging.yml docker-compose.prod.yml; do
             echo "::group::$f"
             docker compose -f "$f" config -q
             echo "::endgroup::"

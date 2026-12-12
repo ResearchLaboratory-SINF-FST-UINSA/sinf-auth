@@ -429,34 +429,32 @@ Image disimpan di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,
 - `latest` — branch `main`
 - `sha-<commit>` — tag immutable per commit (paling aman untuk deploy)
 
-Deploy **dilakukan manual di server** memakai `docker-compose.release.yml` (file terpisah yang
-menarik image dari GHCR, tanpa blok `build:`):
+Deploy **dilakukan manual di server** memakai `docker-compose.prod.yml` (file terpisah yang
+menarik image dari GHCR, tanpa blok `build:` — tidak ada proses build di server):
 
 ```bash
-# 1. Login ke GHCR (paket ini private)
-echo "$GHCR_TOKEN" | docker login ghcr.io -u labsifst --password-stdin
-
-# 2. Ambil compose release ke server (file ini ada di repo)
 cd /home/sinf10/deploy/prod/sinf-auth
-cp <path-repo>/docker-compose.release.yml .
 
-# 3. Pull image sesuai tag yang mau dideploy
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml pull
+# Cara cepat (login → pull → migrasi → up → health check)
+export GHCR_TOKEN=<PAT dengan scope read:packages>
+./scripts/deploy.sh sha-<commit>
 
-# 4. Migrasi DB (opsional, tapi biasanya perlu)
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml run --rm backend alembic upgrade head
-
-# 5. Start / restart stack
-IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml up -d
-
-# 6. Verifikasi
-docker compose -f docker-compose.release.yml ps
+# Manual, per langkah
+echo "$GHCR_TOKEN" | docker login ghcr.io -u labsifst --password-stdin
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml pull
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
 curl -fsS http://127.0.0.1:3009/healthz
 curl -fsS http://127.0.0.1:3009/api/health
 curl -fsS http://127.0.0.1:8002/health
 ```
 
-Rollback: jalankan langkah 3–5 dengan `IMAGE_TAG` commit sebelumnya.
+Rollback: jalankan perintah yang sama dengan `IMAGE_TAG` commit sebelumnya.
+
+Paket GHCR ini **private** → server butuh login. Buat PAT di GitHub
+(`Settings → Developer settings → Personal access tokens`) dengan scope
+`read:packages` (atau `read:packages` + `write:packages` kalau nanti push manual).
 
 Konfigurasi GitHub yang dipakai workflow:
 
