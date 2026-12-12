@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -92,6 +92,22 @@ class Settings(BaseSettings):
     SMTP_REPLY_TO_NAME: str = "One App API"
     SMTP_MAIL_TEST_TO: str = ""
 
+    # ------------------------------------------------------------------
+    # Remote Gateway
+    # ------------------------------------------------------------------
+    # Master key enkripsi secret kredensial gateway (Fernet key,
+    # base64url 32 byte). WAJIB di production — key hilang berarti semua
+    # secret gateway tidak bisa didekripsi.
+    GATEWAY_SECRET_KEY: str = ""
+    # Shared secret untuk endpoint tukar-token internal yang dipakai
+    # service proxy SINF Gate mengambil kredensial gateway.
+    GATEWAY_SERVICE_TOKEN: str = ""
+    # Masa berlaku token sesi broker (menit).
+    GATEWAY_SESSION_TTL_MINUTES: int = 15
+    # Base URL service proxy SINF Gate — dipakai menyusun URL sesi yang
+    # dibuka user di browser.
+    GATEWAY_PROXY_BASE_URL: str = "https://gw.sinflab.my.id"
+
     # Brand & FE-build env (VITE_*). Tidak dipakai BE runtime — di-seed
     # ke tabel settings agar admin UI bisa override tanpa rebuild FE.
     VITE_APP_NAME: str = ""
@@ -122,6 +138,33 @@ class Settings(BaseSettings):
         if v not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
             raise ValueError(f"LOG_LEVEL tidak valid: {v!r}")
         return v
+
+    @field_validator("GATEWAY_SESSION_TTL_MINUTES", mode="before")
+    @classmethod
+    def _normalize_gateway_ttl(cls, v: int | str | None) -> int:
+        try:
+            ttl = int(v) if v is not None else 15
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"GATEWAY_SESSION_TTL_MINUTES harus angka bulat, dapat {v!r}"
+            )
+        if ttl <= 0:
+            raise ValueError(
+                f"GATEWAY_SESSION_TTL_MINUTES harus > 0, dapat {ttl}"
+            )
+        return ttl
+
+    @model_validator(mode="after")
+    def _require_gateway_key_in_production(self) -> "Settings":
+        """Production tanpa master key gateway = semua secret gateway tidak
+        bisa didekripsi. Gagalkan saat startup, bukan saat user butuh."""
+        if self.APP_ENV == "production" and not (self.GATEWAY_SECRET_KEY or "").strip():
+            raise ValueError(
+                "GATEWAY_SECRET_KEY wajib diisi pada APP_ENV=production. "
+                "Generate dengan: python -c \"from cryptography.fernet import Fernet;"
+                " print(Fernet.generate_key().decode())\""
+            )
+        return self
 
     # ------------------------------------------------------------------
     # Derived properties

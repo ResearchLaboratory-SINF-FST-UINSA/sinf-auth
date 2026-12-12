@@ -68,6 +68,28 @@ export const BACKEND_CONFIG = {
       settings: "/admin/settings",
       settingByKey: (key: string) => `/admin/settings/by-key/${encodeURIComponent(key)}`,
       setting: (id: string) => `/admin/settings/${id}`,
+      gateways: {
+        list: "/admin/gateways",
+        detail: (id: string) => `/admin/gateways/${id}`,
+        resetCredential: (id: string) => `/admin/gateways/${id}/reset-credential`,
+        revokeSessions: (id: string) => `/admin/gateways/${id}/revoke-sessions`,
+        session: (id: string) => `/admin/gateways/${id}/session`,
+        shares: (id: string) => `/admin/gateways/${id}/shares`,
+        share: (id: string, shareId: string) =>
+          `/admin/gateways/${id}/share/${shareId}`,
+        audit: (id: string) => `/admin/gateways/${id}/audit`,
+      },
+    },
+    gateways: {
+      list: "/gateways",
+      detail: (id: string) => `/gateways/${id}`,
+      reveal: (id: string) => `/gateways/${id}/reveal`,
+      rotate: (id: string) => `/gateways/${id}/rotate-credential`,
+      share: (id: string) => `/gateways/${id}/share`,
+      unshare: (id: string, shareId: string) => `/gateways/${id}/share/${shareId}`,
+      shares: (id: string) => `/gateways/${id}/shares`,
+      session: (id: string) => `/gateways/${id}/session`,
+      audit: (id: string) => `/gateways/${id}/audit`,
     },
     public: {
       settings: "/settings/public",

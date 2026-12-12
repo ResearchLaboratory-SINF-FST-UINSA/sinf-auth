@@ -13,6 +13,8 @@ from app.modules.users.router import router as users_router
 from app.modules.users.management_router import router as users_management_router
 from app.modules.admin.router import router as admin_router
 from app.modules.admin.router import public_router as settings_public_router
+from app.modules.gateways.router import router as gateways_router
+from app.modules.gateways.admin_router import router as gateways_admin_router
 from app.common.dependencies import get_db
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,6 +120,8 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 app.include_router(admin_router)
 app.include_router(settings_public_router)
+app.include_router(gateways_router)
+app.include_router(gateways_admin_router)
 app.include_router(auth_router, prefix="/api/auth", tags=["Auth"])
 app.include_router(users_router, prefix="/api/users", tags=["Users"])
 app.include_router(users_management_router, prefix="/api/users", tags=["Users Management"])

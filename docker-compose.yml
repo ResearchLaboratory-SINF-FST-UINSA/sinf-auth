@@ -90,6 +90,15 @@ services:
       SMTP_REPLY_TO_NAME: "${SMTP_REPLY_TO_NAME:-One App API}"
       SMTP_MAIL_TEST_TO: "${SMTP_MAIL_TEST_TO:-}"
 
+      # --- remote gateway (wajib di production) ----------------------------
+      # Master key enkripsi secret kredensial gateway. Mengubahnya membuat
+      # secret lama tidak bisa didekripsi.
+      GATEWAY_SECRET_KEY: "${GATEWAY_SECRET_KEY:?GATEWAY_SECRET_KEY wajib diisi}"
+      # Shared secret tukar-token internal dengan service proxy SINF Gate.
+      GATEWAY_SERVICE_TOKEN: "${GATEWAY_SERVICE_TOKEN:-}"
+      GATEWAY_SESSION_TTL_MINUTES: "${GATEWAY_SESSION_TTL_MINUTES:-15}"
+      GATEWAY_PROXY_BASE_URL: "${GATEWAY_PROXY_BASE_URL:-https://gw.sinflab.my.id}"
+
       # --- branding (di-seed ke tabel settings, opsional) -------------------
       VITE_APP_NAME: "${VITE_APP_NAME:-One-Auth by sinflab}"
       VITE_APP_DESCRIPTION: "${VITE_APP_DESCRIPTION:-Centralized authentication and system infrastructure management dashboard.}"

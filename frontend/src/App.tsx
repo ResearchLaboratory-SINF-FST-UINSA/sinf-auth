@@ -25,6 +25,8 @@ import AdminSettingsPage from "@/pages/admin/AdminSettingsPage"
 import ApprovalsPage from "@/pages/admin/ApprovalsPage"
 import ManagementUsersPage from "@/pages/management/ManagementUsersPage"
 import PortalPage from "@/pages/PortalAppsPage"
+import GatewayListPage from "@/pages/gateways/GatewayListPage"
+import AdminGatewayPage from "@/pages/admin/AdminGatewayPage"
 import NotFoundPage from "@/pages/NotFoundPage"
 import "./sidebar.css"
 
@@ -98,9 +100,14 @@ export default function App() {
                 <Route path="apps" element={<AdminAppPage />} />
                 <Route path="settings" element={<AdminSettingsPage />} />
                 <Route path="users" element={<ManagementUsersPage />} />
+                <Route path="gateways" element={<AdminGatewayPage />} />
+                <Route path="gateways/:type" element={<AdminGatewayPage />} />
               </Route>
               <Route path="/manage/users" element={<ManagementUsersPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
+              {/* Remote Gateway — submenu per tipe + "Dibagikan dengan Saya" */}
+              <Route path="/gateways/shared" element={<GatewayListPage scope="shared" />} />
+              <Route path="/gateways/:type" element={<GatewayListPage scope="mine" />} />
             </Route>
           </Route>
 

@@ -51,6 +51,16 @@ import {
   type UpsertEmployeeProfilePayload,
   type UpsertStudentProfilePayload,
 } from "./endpoints/management.service"
+import {
+  gatewayService,
+  type AdminGatewayListParams,
+  type Gateway,
+  type GatewayAuditLog,
+  type GatewayCreatePayload,
+  type GatewayListParams,
+  type GatewayShare,
+  type GatewayUpdatePayload,
+} from "./endpoints/gateway.service"
 import { clearCookie, readCookie, AUTH_COOKIE } from "@/lib/cookies"
 import { markExplicitLogout } from "./client"
 
@@ -604,5 +614,180 @@ export function useAssignRolesToApp() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qkAdmin.apps })
     },
+  })
+}
+
+// ======================================================================
+// REMOTE GATEWAY
+// ======================================================================
+
+export const qkGateways = {
+  list: (params?: GatewayListParams) => ["gateways", "list", params ?? {}] as const,
+  detail: (id: string) => ["gateways", "detail", id] as const,
+  shares: (id: string) => ["gateways", "shares", id] as const,
+  audit: (id: string) => ["gateways", "audit", id] as const,
+}
+
+export const qkAdminGateways = {
+  list: (params?: AdminGatewayListParams) =>
+    ["admin", "gateways", "list", params ?? {}] as const,
+}
+
+export function useGateways(params: GatewayListParams = {}) {
+  return useQuery<Gateway[]>({
+    queryKey: qkGateways.list(params),
+    queryFn: () => gatewayService.list(params),
+    staleTime: 20_000,
+  })
+}
+
+export function useCreateGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: GatewayCreatePayload) => gatewayService.create(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+    },
+  })
+}
+
+export function useUpdateGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; payload: GatewayUpdatePayload }) =>
+      gatewayService.update(vars.id, vars.payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+    },
+  })
+}
+
+export function useDeleteGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.remove(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+      qc.invalidateQueries({ queryKey: ["admin", "gateways"] })
+    },
+  })
+}
+
+export function useRevealCredential() {
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.revealCredential(id),
+  })
+}
+
+export function useRotateCredential() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.rotateCredential(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+    },
+  })
+}
+
+export function useGatewayShares(id: string | null) {
+  return useQuery<GatewayShare[]>({
+    queryKey: qkGateways.shares(id ?? ""),
+    queryFn: () => gatewayService.listShares(id as string),
+    enabled: Boolean(id),
+    staleTime: 20_000,
+  })
+}
+
+export function useShareGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; username: string }) =>
+      gatewayService.share(vars.id, vars.username),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+    },
+  })
+}
+
+export function useUnshareGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; shareId: string }) =>
+      gatewayService.unshare(vars.id, vars.shareId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+    },
+  })
+}
+
+export function useGatewayAudit(id: string | null) {
+  return useQuery<GatewayAuditLog[]>({
+    queryKey: qkGateways.audit(id ?? ""),
+    queryFn: () => gatewayService.listAudit(id as string),
+    enabled: Boolean(id),
+    staleTime: 20_000,
+  })
+}
+
+export function useCreateGatewaySession() {
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.createSession(id),
+  })
+}
+
+export function useAdminGateways(params: AdminGatewayListParams = {}) {
+  return useQuery<Gateway[]>({
+    queryKey: qkAdminGateways.list(params),
+    queryFn: () => gatewayService.adminList(params),
+    staleTime: 20_000,
+  })
+}
+
+export function useAdminResetCredential() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.adminResetCredential(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+      qc.invalidateQueries({ queryKey: ["admin", "gateways"] })
+    },
+  })
+}
+
+export function useAdminRevokeSessions() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.adminRevokeSessions(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+      qc.invalidateQueries({ queryKey: ["admin", "gateways"] })
+    },
+  })
+}
+
+export function useAdminGatewayShares(id: string | null) {
+  return useQuery<GatewayShare[]>({
+    queryKey: ["admin", "gateways", "shares", id ?? ""],
+    queryFn: () => gatewayService.adminListShares(id as string),
+    enabled: Boolean(id),
+    staleTime: 20_000,
+  })
+}
+
+export function useAdminUnshareGateway() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; shareId: string }) =>
+      gatewayService.adminUnshare(vars.id, vars.shareId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["gateways"] })
+      qc.invalidateQueries({ queryKey: ["admin", "gateways"] })
+    },
+  })
+}
+
+export function useAdminGatewaySession() {
+  return useMutation({
+    mutationFn: (id: string) => gatewayService.adminCreateSession(id),
   })
 }

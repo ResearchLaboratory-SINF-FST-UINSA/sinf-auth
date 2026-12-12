@@ -24,6 +24,11 @@ from app.modules.users.models import (
     LoginHistory,
     EmailVerification,
 )
+from app.modules.gateways.models import (
+    Gateway,
+    GatewayShare,
+    GatewayAuditLog,
+)
 
 config = context.config
 

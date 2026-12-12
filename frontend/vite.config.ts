@@ -4,10 +4,24 @@ import { defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import packageJson from './package.json' with { type: 'json' }
 
+// FE dilayani dari dua domain lewat tunnel ke host yang sama, jadi dev
+// server harus menerima Host header keduanya (Vite memblokir host di luar
+// daftar ini dengan 403 "Blocked request").
+const BASE_ALLOWED_HOSTS = [
+  'localhost',
+  '127.0.0.1',
+  'sinflab.my.id',
+  'demo.sinflab.my.id',
+]
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+
+  const extraHosts = (env.VITE_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean)
 
   return {
     define: {
@@ -23,12 +37,7 @@ export default defineConfig(({ mode }) => {
       port: parseInt(env.PORT_FE) || 5173,
       host: true,
       strictPort:true,
-      allowedHosts: [
-        'localhost',
-        '127.0.0.1',
-        'company.com',
-        ...(env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : []),
-      ],
+      allowedHosts: [...BASE_ALLOWED_HOSTS, ...extraHosts],
 
       // WSL2 (/mnt/*) tidak support inotify — pakai polling agar HMR detect perubahan.
       // di macOS / native Linux, tidak perlu ini (default fs.watch sudah jalan).

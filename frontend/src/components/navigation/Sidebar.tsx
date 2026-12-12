@@ -20,6 +20,15 @@ import {
   ExternalLink,
   CheckCircle2,
   Users,
+  Network,
+  Terminal,
+  Monitor,
+  Database,
+  Cpu,
+  Box,
+  HardDrive,
+  Globe,
+  Share2,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -152,6 +161,38 @@ const APPROVAL_NAV_ITEMS = [
     icon: Users,
   },
 ]
+
+// Menu Remote Gateway — 7 tipe koneksi, masing-masing submenu terpisah
+// supaya user bisa melompat langsung ke kategori yang dikejar.
+const GATEWAY_NAV_ITEMS = [
+  { type: "link" as const, label: "SSH Gateway", path: "/gateways/ssh", icon: Terminal },
+  { type: "link" as const, label: "RDP / VNC Desktop", path: "/gateways/rdp", icon: Monitor },
+  { type: "link" as const, label: "Remote DB (SQL)", path: "/gateways/db", icon: Database },
+  { type: "link" as const, label: "Jupyter & Web IDE", path: "/gateways/compute", icon: Cpu },
+  { type: "link" as const, label: "Container & Logs", path: "/gateways/containers", icon: Box },
+  { type: "link" as const, label: "Object Storage", path: "/gateways/storage", icon: HardDrive },
+  { type: "link" as const, label: "Webhook Tunnel", path: "/gateways/tunnel", icon: Globe },
+]
+
+// Gateway yang dibagikan fellow member ke user ini.
+const GATEWAY_SHARED_NAV_ITEM = {
+  type: "link" as const,
+  label: "Dibagikan dengan Saya",
+  path: "/gateways/shared",
+  icon: Share2,
+}
+
+// Menu Remote Gateway untuk admin — semua gateway milik semua user.
+const ADMIN_GATEWAY_NAV_ITEMS = [
+  { type: "link" as const, label: "Semua Gateway", path: "/admin/gateways", icon: LayoutGrid },
+  ...GATEWAY_NAV_ITEMS.map((item) => ({
+    ...item,
+    path: item.path.replace("/gateways/", "/admin/gateways/"),
+  })),
+]
+
+const GATEWAY_GROUP_KEY = "sidebar-gateway-group-open"
+const ADMIN_GATEWAY_GROUP_KEY = "sidebar-admin-gateway-group-open"
 
 type NavLink = (typeof NAV_ITEMS)[number]
 
@@ -335,6 +376,20 @@ export default function Sidebar() {
     if (!q) return APPROVAL_NAV_ITEMS
     return APPROVAL_NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(q))
   }, [showApprovalMenu, searchQuery])
+
+  const filteredGatewayNavItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const all = [...GATEWAY_NAV_ITEMS, GATEWAY_SHARED_NAV_ITEM]
+    if (!q) return all
+    return all.filter((n) => n.label.toLowerCase().includes(q))
+  }, [searchQuery])
+
+  const filteredAdminGatewayNavItems = useMemo(() => {
+    if (!showAdminMenu) return []
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return ADMIN_GATEWAY_NAV_ITEMS
+    return ADMIN_GATEWAY_NAV_ITEMS.filter((n) => n.label.toLowerCase().includes(q))
+  }, [showAdminMenu, searchQuery])
 
   const filteredAppGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -539,7 +594,7 @@ export default function Sidebar() {
                 Menu
               </p>
             )}
-            {filteredNavItems.length === 0 ? (
+            {filteredNavItems.length === 0 && filteredGatewayNavItems.length === 0 ? (
               !isCollapsed && (
                 <p className="px-2.5 py-1 text-xs text-muted-foreground">Tidak ada menu.</p>
               )
@@ -552,6 +607,19 @@ export default function Sidebar() {
                   isCollapsed={isCollapsed}
                 />
               ))
+            )}
+
+            {/* Submenu Remote Gateway — 7 tipe koneksi + "Dibagikan dengan Saya".
+                Collapsible, state buka/tutup disimpan di localStorage. */}
+            {filteredGatewayNavItems.length > 0 && (
+              <GatewayNavGroup
+                label="Remote Gateway"
+                icon={Network}
+                items={filteredGatewayNavItems}
+                storageKey={GATEWAY_GROUP_KEY}
+                isCollapsed={isCollapsed}
+                isActive={isActive}
+              />
             )}
           </div>
 
@@ -593,6 +661,19 @@ export default function Sidebar() {
                   isCollapsed={isCollapsed}
                 />
               ))}
+
+              {/* Submenu Remote Gateway versi admin — semua gateway milik
+                  semua user, dengan aksi reset kredensial. */}
+              {filteredAdminGatewayNavItems.length > 0 && (
+                <GatewayNavGroup
+                  label="Remote Gateway"
+                  icon={Network}
+                  items={filteredAdminGatewayNavItems}
+                  storageKey={ADMIN_GATEWAY_GROUP_KEY}
+                  isCollapsed={isCollapsed}
+                  isActive={isActive}
+                />
+              )}
             </div>
           )}
 
@@ -623,6 +704,8 @@ export default function Sidebar() {
           {/* State search kosong total */}
           {searchActive &&
             filteredNavItems.length === 0 &&
+            filteredGatewayNavItems.length === 0 &&
+            filteredAdminGatewayNavItems.length === 0 &&
             filteredAppGroups.length === 0 && (
               <div className="text-center py-6 px-2 text-xs text-muted-foreground">
                 Tidak ada hasil untuk "{searchQuery}"
@@ -896,6 +979,104 @@ function SidebarLink({
       <Icon className="h-4 w-4 shrink-0" />
       {!isCollapsed && <span className="truncate">{entry.label}</span>}
     </Link>
+  )
+}
+
+function GatewayNavGroup({
+  label,
+  icon: GroupIcon,
+  items,
+  storageKey,
+  isCollapsed,
+  isActive,
+}: {
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  items: NavLink[]
+  storageKey: string
+  isCollapsed: boolean
+  isActive: (path: string) => boolean
+}) {
+  const [isOpen, setIsOpen] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== "false"
+    } catch {
+      return true
+    }
+  })
+
+  function toggle(open: boolean) {
+    setIsOpen(open)
+    try {
+      localStorage.setItem(storageKey, String(open))
+    } catch {
+      // localStorage tidak tersedia (mode privat) — abaikan.
+    }
+  }
+
+  if (isCollapsed) {
+    return (
+      <div className="space-y-1" title={label}>
+        {items.map((entry) => {
+          const Icon = entry.icon
+          return (
+            <Link
+              key={entry.path}
+              to={entry.path}
+              className={`w-full h-9 flex items-center justify-center rounded-md transition-all ${
+                isActive(entry.path)
+                  ? "bg-primary/10 text-primary"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+              }`}
+              title={entry.label}
+              aria-label={entry.label}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+            </Link>
+          )
+        })}
+      </div>
+    )
+  }
+
+  return (
+    <Collapsible open={isOpen} onOpenChange={toggle}>
+      <CollapsibleTrigger className="group/trigger w-full h-9 flex items-center justify-between px-2.5 rounded-md text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 transition-all">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <GroupIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{label}</span>
+          <span className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-muted px-1 text-[10px] font-medium text-muted-foreground tabular-nums">
+            {items.length}
+          </span>
+        </div>
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform duration-200 text-muted-foreground group-hover/trigger:text-foreground ${
+            isOpen ? "rotate-180" : ""
+          }`}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-0.5 pt-1.5">
+        {items.map((entry) => {
+          const Icon = entry.icon
+          const active = isActive(entry.path)
+          return (
+            <Link
+              key={entry.path}
+              to={entry.path}
+              className={`relative w-full h-8 flex items-center rounded-md pl-3 pr-2.5 gap-2.5 text-xs font-medium transition-colors ${
+                active
+                  ? "bg-primary/10 text-primary"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+              }`}
+              title={entry.label}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate flex-1">{entry.label}</span>
+            </Link>
+          )
+        })}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
