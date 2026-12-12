@@ -176,11 +176,36 @@ async def test_put_updates_existing_row_partially():
 async def test_get_returns_defaults_when_no_row():
     db = _FakeDb(user=_FakeUser(), pref=None)
     out = await users_router.get_my_app_preferences(current_user={"sub": "kc-1"}, db=db)
-    assert out.categories == []
+    # Baris baru dibuat dengan kategori bawaan, lalu dipersistensi.
+    assert db.committed is True
+    assert len(db.added) == 1
+    assert [c["id"] for c in out.categories] == ["keuangan", "hr", "ops"]
     assert out.app_categories == {}
     assert out.favorites == []
     assert out.sort_mode == "default"
     assert out.view_mode == "grid"
+
+
+async def test_get_keeps_deliberately_emptied_categories():
+    """Kategori kosong yang memang dikosongkan user harus tetap kosong."""
+    pref = _FakePref()
+    pref.categories = []
+    db = _FakeDb(user=_FakeUser(), pref=pref)
+    out = await users_router.get_my_app_preferences(current_user={"sub": "kc-1"}, db=db)
+    assert out.categories == []
+    assert db.added == []
+
+
+async def test_put_without_prior_get_keeps_default_categories():
+    db = _FakeDb(user=_FakeUser(), pref=None)
+    out = await users_router.put_my_app_preferences(
+        payload=AppPreferencesUpdate(favorites=["app9"]),
+        current_user={"sub": "kc-1"},
+        db=db,
+    )
+    assert [c["id"] for c in out.categories] == ["keuangan", "hr", "ops"]
+    assert out.favorites == ["app9"]
+    assert db.added[0].categories[0]["id"] == "keuangan"
 
 
 async def test_get_returns_stored_row():

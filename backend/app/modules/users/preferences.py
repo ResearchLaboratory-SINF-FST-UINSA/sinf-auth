@@ -12,6 +12,28 @@ from pydantic import BaseModel
 SORT_MODES = ("default", "name-asc", "favorites")
 VIEW_MODES = ("grid", "list")
 
+#: Kategori bawaan yang dulu dibuat otomatis di sisi FE (localStorage).
+#: Disimpan server agar user baru tetap melihat kategori yang sama.
+#: Nilai `color` memakai kelas Tailwind — sama seperti data yang dulu
+#: disimpan FE, jadi tidak ada representasi warna baru yang perlu disepakati.
+DEFAULT_CATEGORIES: list[dict] = [
+    {
+        "id": "keuangan",
+        "label": "Keuangan",
+        "color": "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+    },
+    {
+        "id": "hr",
+        "label": "HR & People",
+        "color": "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
+    },
+    {
+        "id": "ops",
+        "label": "Operasional",
+        "color": "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300",
+    },
+]
+
 
 class AppPreferencesOut(BaseModel):
     """Representasi lengkap preferensi aplikasi milik satu user."""
@@ -35,6 +57,11 @@ class AppPreferencesUpdate(BaseModel):
     favorites: list[str] | None = None
     sort_mode: Literal["default", "name-asc", "favorites"] | None = None
     view_mode: Literal["grid", "list"] | None = None
+
+
+def default_preferences() -> AppPreferencesOut:
+    """Preferensi awal untuk user yang belum pernah menyimpan preferensi."""
+    return AppPreferencesOut(categories=[dict(c) for c in DEFAULT_CATEGORIES])
 
 
 def merge_preferences(

@@ -21,6 +21,7 @@ from app.modules.users.schemas import StudentProfileCreate, EmployeeProfileCreat
 from app.modules.users.preferences import (
     AppPreferencesOut,
     AppPreferencesUpdate,
+    default_preferences,
     merge_preferences,
 )
 
@@ -100,11 +101,25 @@ async def get_my_app_preferences(
 ):
     """Preferensi tampilan aplikasi milik caller.
 
-    Kalau caller belum pernah menyimpan preferensi, kembalikan default kosong.
+    Kalau caller belum pernah menyimpan preferensi, barisnya dibuat dengan
+    kategori bawaan lalu dikembalikan. Baris yang sudah ada dikembalikan apa
+    adanya — termasuk kategorinya yang sengaja dikosongkan user.
     """
-    _user, existing = await _load_preference(db, current_user)
+    user, existing = await _load_preference(db, current_user)
     if not existing:
-        return AppPreferencesOut()
+        initial = default_preferences()
+        existing = UserAppPreference(
+            user_id=user.id,
+            categories=initial.categories,
+            app_categories=initial.app_categories,
+            favorites=initial.favorites,
+            sort_mode=initial.sort_mode,
+            view_mode=initial.view_mode,
+            updated_at=int(time.time()),
+        )
+        db.add(existing)
+        await db.commit()
+        return initial
     return AppPreferencesOut(
         categories=existing.categories or [],
         app_categories=existing.app_categories or {},
@@ -125,13 +140,16 @@ async def put_my_app_preferences(
     Section yang tidak dikirim (None) mempertahankan nilai lama.
     """
     user, existing = await _load_preference(db, current_user)
-    current = AppPreferencesOut(
-        categories=(existing.categories or []) if existing else [],
-        app_categories=(existing.app_categories or {}) if existing else {},
-        favorites=(existing.favorites or []) if existing else [],
-        sort_mode=existing.sort_mode if existing else "default",
-        view_mode=existing.view_mode if existing else "grid",
-    )
+    if existing:
+        current = AppPreferencesOut(
+            categories=existing.categories or [],
+            app_categories=existing.app_categories or {},
+            favorites=existing.favorites or [],
+            sort_mode=existing.sort_mode,
+            view_mode=existing.view_mode,
+        )
+    else:
+        current = default_preferences()
     merged = merge_preferences(current, payload)
     now = int(time.time())
     if existing:

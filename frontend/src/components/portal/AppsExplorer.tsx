@@ -163,8 +163,9 @@ export default function AppsExplorer() {
     if (!legacy) return
 
     migrationDoneRef.current = true
-    const next: AppPreferences = {
-      ...DEFAULT_PREFERENCES,
+    // Hanya section yang benar-benar ada di data lama yang dikirim —
+    // section yang tidak ada dibiarkan apa adanya di server (merge partial).
+    const next: Partial<AppPreferences> = {
       ...legacy,
       sortMode: prefs.sortMode,
       viewMode: prefs.viewMode,
