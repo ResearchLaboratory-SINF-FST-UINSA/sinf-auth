@@ -1,5 +1,8 @@
-import aiosmtplib
+import time
 from email.message import EmailMessage
+from html import escape
+
+import aiosmtplib
 
 from app.core.runtime_config import (
     get_app_name,
@@ -70,6 +73,115 @@ async def send_otp_email(to_email: str, otp_code: str, purpose: str = "Aktivasi 
         port=get_smtp_port(),
         username=get_smtp_user(),
         password=get_smtp_pass(),
-        start_tls=not is_secure, 
-        use_tls=is_secure        
+        start_tls=not is_secure,
+        use_tls=is_secure
+    )
+
+
+# Label subjek per status (bahasa Indonesia).
+ALERT_SUBJECT_LABELS = {
+    "down": "APLIKASI MATI",
+    "degraded": "GANGUANGAN",
+    "up": "APLIKASI PULIH",
+    "renotify": "MASIH MATI",
+}
+
+
+async def send_health_alert_email(
+    *,
+    to_emails: list[str],
+    portal_name: str,
+    subject_name: str,
+    status: str,
+    previous_status: str | None,
+    target: str,
+    message: str,
+    latency_ms: int | None,
+    occurred_at: int,
+    down_count: int,
+    portal_url: str | None = None,
+) -> None:
+    """Kirim notifikasi email saat status kesehatan aplikasi berubah.
+
+    `status` adalah label status yang ditampilkan (`down`, `degraded`,
+    `up`, atau `renotify`). Caller (monitor) yang menangani exception
+    supaya kegagalan SMTP tidak menghentikan monitoring.
+    """
+    if not to_emails:
+        return
+
+    label = ALERT_SUBJECT_LABELS.get(status, "PERUBAHAN STATUS")
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(occurred_at))
+    prev_label = previous_status or "tidak diketahui"
+    latency_label = f"{latency_ms} ms" if latency_ms is not None else "-"
+    # Status "renotify" ditampilkan sebagai "down (masih mati)".
+    status_label = "down (masih mati)" if status == "renotify" else status
+
+    message_obj = EmailMessage()
+    message_obj["From"] = f"{get_smtp_from_name()} <{get_smtp_from_email()}>"
+    message_obj["To"] = ", ".join(to_emails)
+    message_obj["Subject"] = f"[{portal_name}] {label} — {subject_name}"
+
+    text_lines = [
+        f"Status aplikasi {subject_name} berubah: {prev_label} -> {status_label}.",
+        "",
+        f"Aplikasi  : {subject_name}",
+        f"Target    : {target}",
+        f"Pesan     : {message}",
+        f"Latency   : {latency_label}",
+        f"Waktu     : {timestamp}",
+        f"Aplikasi lain yang sedang mati: {down_count}",
+    ]
+    if portal_url:
+        text_lines.append(f"Detail    : {portal_url}")
+    text_lines.append("")
+    text_lines.append(
+        f"Email ini dikirim otomatis oleh sistem monitoring {portal_name}. "
+        "Balasan email ini tidak diproses."
+    )
+    message_obj.set_content("\n".join(text_lines))
+
+    # Nilai dinamis di-escape supaya karakter HTML dari data aplikasi
+    # tidak merusak tampilan (atau menyisipkan markup).
+    e_subject = escape(subject_name)
+    e_prev = escape(prev_label)
+    e_status = escape(status_label)
+    e_target = escape(target)
+    e_message = escape(message)
+    e_latency = escape(latency_label)
+    e_timestamp = escape(timestamp)
+    e_portal = escape(portal_name)
+    link_html = (
+        f'<p style="margin-top:16px;"><a href="{escape(portal_url)}">Lihat detail di portal</a></p>'
+        if portal_url
+        else ""
+    )
+
+    html_content = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+        <h2 style="color: #2b3a4a; margin: 0 0 12px;">{label}: {e_subject}</h2>
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #444;">
+            <tr><td style="padding: 6px 0; width: 140px; color: #888;">Status</td><td style="padding: 6px 0;"><b>{e_prev} &rarr; {e_status}</b></td></tr>
+            <tr><td style="padding: 6px 0; color: #888;">Target</td><td style="padding: 6px 0;">{e_target}</td></tr>
+            <tr><td style="padding: 6px 0; color: #888;">Pesan</td><td style="padding: 6px 0;">{e_message}</td></tr>
+            <tr><td style="padding: 6px 0; color: #888;">Latency</td><td style="padding: 6px 0;">{e_latency}</td></tr>
+            <tr><td style="padding: 6px 0; color: #888;">Waktu</td><td style="padding: 6px 0;">{e_timestamp}</td></tr>
+            <tr><td style="padding: 6px 0; color: #888;">App lain mati</td><td style="padding: 6px 0;">{down_count}</td></tr>
+        </table>
+        {link_html}
+        <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0 12px 0;" />
+        <p style="color: #999; font-size: 11px;">Email otomatis dari sistem monitoring {e_portal}. Balasan email ini tidak diproses.</p>
+    </div>
+    """
+    message_obj.add_alternative(html_content, subtype="html")
+
+    is_secure = get_smtp_secure()
+    await aiosmtplib.send(
+        message_obj,
+        hostname=get_smtp_host(),
+        port=get_smtp_port(),
+        username=get_smtp_user(),
+        password=get_smtp_pass(),
+        start_tls=not is_secure,
+        use_tls=is_secure,
     )
