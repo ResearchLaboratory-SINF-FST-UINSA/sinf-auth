@@ -22,6 +22,7 @@ import {
   type ForgotPasswordPayload,
   type LoginPayload,
   type PageQuery,
+  type PortalHealthResponse,
   type RegisterPayload,
   type ResetPasswordPayload,
   type ResendOtpPayload,
@@ -63,6 +64,7 @@ import {
 } from "./endpoints/gateway.service"
 import { clearCookie, readCookie, AUTH_COOKIE } from "@/lib/cookies"
 import { markExplicitLogout } from "./client"
+import type { AppPreferences } from "@/lib/appPreferences"
 
 
 // ======================================================================
@@ -78,10 +80,17 @@ export const qkUsers = {
   roles: ["users", "roles"] as const,
   pendingApprovals: ["users", "pending-approvals"] as const,
   processedApprovals: ["users", "processed-approvals"] as const,
+  appPreferences: ["users", "app-preferences"] as const,
 }
 
 export const qkPortal = {
   apps: ["portal", "apps"] as const,
+  health: ["portal", "apps", "health"] as const,
+  /**
+   * Key terpisah untuk hasil "refresh manual" (queryFn berbeda dari
+   * query hook biasa → key berbeda, lihat aturan cache React Query).
+   */
+  healthRefresh: ["portal", "apps", "health", "refresh"] as const,
 }
 
 export const qkAuthCheck = {
@@ -394,6 +403,71 @@ export function usePortalApps(options?: { enabled?: boolean }) {
     staleTime: 60_000,
     enabled: options?.enabled ?? true,
   })
+}
+
+/**
+ * Status kesehatan aplikasi portal.
+ *
+ * Query biasa (tanpa refresh) memakai cache backend (TTL 30 detik).
+ * Untuk refresh manual pakai `useRefreshPortalAppsHealth()`.
+ */
+export function usePortalAppsHealth(options?: { enabled?: boolean }) {
+  return useQuery<PortalHealthResponse>({
+    queryKey: qkPortal.health,
+    queryFn: () => apiService.getPortalAppsHealth(false),
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+    enabled: options?.enabled ?? true,
+  })
+}
+
+/**
+ * Refresh manual health check.
+ *
+ * WAJIB bypass cache React Query: `fetchQuery` dengan `staleTime: 0`
+ * supaya request benar-benar dikirim ke backend (bukan dilayani dari
+ * cache). Hasilnya kemudian ditulis ke key utama `qkPortal.health`
+ * supaya UI yang memakai `usePortalAppsHealth()` ikut ter-update.
+ */
+export function useRefreshPortalAppsHealth() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      qc.fetchQuery({
+        queryKey: qkPortal.healthRefresh,
+        queryFn: () => apiService.getPortalAppsHealth(true),
+        staleTime: 0,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(qkPortal.health, data)
+    },
+  })
+}
+
+/** Preferensi tampilan aplikasi milik user (disimpan di server). */
+export function useAppPreferences(options?: { enabled?: boolean }) {
+  return useQuery<AppPreferences>({
+    queryKey: qkUsers.appPreferences,
+    queryFn: () => apiService.getAppPreferences(),
+    staleTime: 300_000,
+    enabled: options?.enabled ?? true,
+  })
+}
+
+/** Simpan preferensi (partial update). Cache lokal langsung di-overwrite. */
+export function useSaveAppPreferences() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: Partial<AppPreferences>) => apiService.saveAppPreferences(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(qkUsers.appPreferences, data)
+    },
+  })
+}
+
+/** Alias dari `useSaveAppPreferences` (nama lain untuk mutation preferensi). */
+export function useUpdateAppPreferences() {
+  return useSaveAppPreferences()
 }
 
 // ======================================================================
