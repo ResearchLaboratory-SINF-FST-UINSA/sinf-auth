@@ -464,6 +464,12 @@ async def test_monitor_stop_cancels_task_cleanly(monkeypatch):
     monkeypatch.setattr(hm, "get_alert_interval_minutes", lambda: 5)
 
     monitor = HealthMonitor()
+
+    async def noop():
+        return 0
+
+    monkeypatch.setattr(monitor, "run_once", noop)
+
     monitor.start()
     task = monitor._task
     assert task is not None
@@ -479,6 +485,12 @@ async def test_monitor_start_is_idempotent(monkeypatch):
     monkeypatch.setattr(hm, "get_alert_interval_minutes", lambda: 5)
 
     monitor = HealthMonitor()
+
+    async def noop():
+        return 0
+
+    monkeypatch.setattr(monitor, "run_once", noop)
+
     monitor.start()
     first = monitor._task
     monitor.start()
