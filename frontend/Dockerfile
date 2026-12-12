@@ -51,15 +51,24 @@ RUN rm -rf /etc/nginx/conf.d/default.conf /usr/share/nginx/html/*
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Konfigurasi nginx:
-#  - listen 80 di dalam container (compose expose ke host port 3008)
+#  - listen di ${FE_LISTEN_PORT} (default 80) di dalam container
 #  - serve SPA (try_files → index.html untuk client-side routing)
-#  - reverse-proxy /api → backend:8001 (service name = docker compose
-#    service name; tidak perlu expose port backend ke host)
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+#  - reverse-proxy /api → backend:${BACKEND_PORT} (service name = docker
+#    compose service name; tidak perlu expose port backend ke host)
+#
+# `nginx.conf.template` diproses oleh entrypoint nginx (envsubst) saat container
+# start → hanya variabel di bawah yang diganti, variable nginx ($host, $uri)
+# tetap utuh.
+ARG FE_LISTEN_PORT=80
+ARG BACKEND_PORT=8001
+ENV FE_LISTEN_PORT=${FE_LISTEN_PORT} \
+    BACKEND_PORT=${BACKEND_PORT} \
+    NGINX_ENVSUBST_FILTER="FE_LISTEN_PORT|BACKEND_PORT"
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 
-EXPOSE 80
+EXPOSE ${FE_LISTEN_PORT}
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || exit 1
+    CMD wget -qO- http://127.0.0.1:${FE_LISTEN_PORT}/healthz >/dev/null 2>&1 || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

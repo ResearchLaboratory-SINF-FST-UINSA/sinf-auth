@@ -6,12 +6,13 @@
 # - Stage 2 (runtime): copy venv + kode aplikasi, run sebagai user non-root
 #
 # Environment yang didukung (lihat `app/core/config.py`):
-#   APP_ENV=development  (default) — DEBUG, LOG_LEVEL=DEBUG, port 8001
-#   APP_ENV=staging                  — INFO, port 8002
-#   APP_ENV=production               — WARNING + JSON, port 8001
+#   APP_ENV=development  (default) — DEBUG, LOG_LEVEL=DEBUG
+#   APP_ENV=staging                  — INFO
+#   APP_ENV=production               — WARNING + JSON
 #
-# Override saat run:
-#   docker run -e APP_ENV=staging -e PORT=8002 ...
+# Port TIDAK dikunci di file ini — 8001 hanya fallback:
+#   saat build : `--build-arg APP_PORT=9000`
+#   saat run   : `-e PORT=9000` (mengtookbir ENV PORT dari image)
 # =============================================================================
 
 FROM python:3.12-slim AS deps
@@ -50,10 +51,14 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    # Default env & port. Compose/runtime bisa override per-environment.
+    # Default env. Compose/runtime bisa override per-environment.
     APP_ENV=production \
-    HOST=0.0.0.0 \
-    PORT=8001
+    HOST=0.0.0.0
+
+# Port default aplikasi (fallback). Override saat build lewat --build-arg,
+# saat run lewat environment variable PORT.
+ARG APP_PORT=8001
+ENV PORT=${APP_PORT}
 
 # Hanya butuh libpq runtime (untuk psycopg2-binary & asyncpg). Tidak butuh
 # gcc/build-essential di runtime image.
@@ -78,7 +83,7 @@ COPY --chown=sinf:sinf policies /app/policies
 
 USER sinf
 
-EXPOSE 8001
+EXPOSE ${APP_PORT}
 
 # Healthcheck: panggil /health yang sudah ada di FastAPI. Backend akan
 # return 503 kalau DB / Keycloak tidak reachable, jadi cocok untuk

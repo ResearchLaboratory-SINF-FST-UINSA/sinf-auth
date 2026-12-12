@@ -29,9 +29,13 @@
 #   - `dev`         → branch dev
 #   - `sha-<commit>` → tag immutable per commit (paling aman, untuk rollback)
 #
-# Port host diambil dari `.env` di root project:
-#   FE_PORT_PROD=3009  → frontend (nginx) publish ke host
-#   BE_PORT_PROD=8002  → backend publish ke host (api.sinflab.my.id)
+# Port host & port container TIDAK dikunci di file ini — semuanya lewat env:
+#   BE_PORT_PROD      → port backend publish ke host   (default 8002)
+#   BACKEND_PORT      → port backend di dalam container (default 8001)
+#   FE_PORT_PROD      → port frontend publish ke host  (default 3009)
+#   FE_CONTAINER_PORT → port frontend di dalam container (default 80)
+# BACKEND_PORT juga diteruskan ke container frontend supaya reverse-proxy
+# nginx menunjuk ke port backend yang benar.
 #
 # Namespace image (default = owner repo, lowercase):
 #   IMAGE_NAMESPACE=researchlaboratory-sinf-fst-uinsa
@@ -54,9 +58,8 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-WARNING}"
       LOG_FORMAT: "${LOG_FORMAT:-json}"
       HOST: "0.0.0.0"
-      # Port internal container tetap 8001 agar reverse-proxy nginx di FE
-      # (proxy_pass http://backend:8001) tidak perlu diubah.
-      PORT: "8001"
+      # Port internal container — env, bukan hardcoded.
+      PORT: "${BACKEND_PORT:-8001}"
 
       # --- database (wajib) -----------------------------------------------
       DATABASE_URL: "${DATABASE_URL:?DATABASE_URL wajib diisi}"
@@ -94,12 +97,12 @@ services:
       VITE_APP_URL: "${VITE_APP_URL:-https://sinflab.my.id}"
 
     # Publish ke host supaya api.sinflab.my.id bisa dijangkau (reverse-proxy
-    # TLS / Cloudflare tunnel di host). Port internal tetap 8001.
+    # TLS / Cloudflare tunnel di host). Kedua sisi bisa diubah lewat env.
     ports:
-      - "${BE_PORT_PROD:-8002}:8001"
+      - "${BE_PORT_PROD:-8002}:${BACKEND_PORT:-8001}"
 
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${BACKEND_PORT:-8001}/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -118,11 +121,16 @@ services:
     image: ghcr.io/${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}/sinf-auth-frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
 
+    environment:
+      # Port nginx listen di dalam container + port backend yang di-proxy.
+      FE_LISTEN_PORT: "${FE_CONTAINER_PORT:-80}"
+      BACKEND_PORT: "${BACKEND_PORT:-8001}"
+
     ports:
-      - "${FE_PORT_PROD:-3009}:80"
+      - "${FE_PORT_PROD:-3009}:${FE_CONTAINER_PORT:-80}"
 
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${FE_CONTAINER_PORT:-80}/healthz >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

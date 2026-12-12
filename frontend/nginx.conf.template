@@ -1,14 +1,20 @@
 # =============================================================================
-# nginx.conf — SINF One Gate Auth Node (FE)
+# nginx.conf.template — SINF One Gate Auth Node (FE)
 # -----------------------------------------------------------------------------
 # Bertanggung jawab untuk:
 #   1. Serve static SPA (Vite dist/) di root
-#   2. Reverse-proxy /api/* ke service `backend` di port 8001 (internal Docker
-#      network — tidak expose BE ke publik)
+#   2. Reverse-proxy /api/* ke service `backend`
+#
+# File ini TEMPLATE: `envsubst` (entrypoint resmi nginx) mengganti variabel
+# di bawah dengan nilai environment container:
+#   ${FE_LISTEN_PORT} → port nginx listen di dalam container (default 80)
+#   ${BACKEND_PORT}  → port container backend (harus sama dengan PORT backend)
+# Variable nginx sendiri ($host, $uri, ...) TIDAK tersentuh karena
+# NGINX_ENVSUBST_FILTER membatasi substitusi hanya ke dua variabel di atas.
 # =============================================================================
 
 server {
-    listen 80;
+    listen ${FE_LISTEN_PORT};
     server_name _;
 
     # Folder hasil `vite build` di-copy ke /usr/share/nginx/html oleh Dockerfile.
@@ -47,11 +53,11 @@ server {
 
     # ===== API reverse-proxy =====
     # Bypass CORS untuk browser user: FE berbicara ke hostname yang sama
-    # (frontend service), nginx forward ke backend:8001 (Docker internal DNS).
-    # Backend tetep cek CORS_ORIGINS, jadi origin FE (http://localhost:3008)
-    # harus ada di sana.
+    # (frontend service), nginx forward ke backend:${BACKEND_PORT} (Docker
+    # internal DNS). Backend tetep cek CORS_ORIGINS, jadi origin FE
+    # (mis. http://localhost:3008) harus ada di sana.
     location /api/ {
-        proxy_pass http://backend:8001;
+        proxy_pass http://backend:${BACKEND_PORT};
         proxy_http_version 1.1;
 
         # Header forwarding — penting agar:
