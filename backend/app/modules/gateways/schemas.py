@@ -175,6 +175,26 @@ class SessionExchangeRequest(BaseModel):
     token: str = Field(min_length=1)
 
 
+class SessionRefreshOut(BaseModel):
+    """Hasil penyegaran masa hidup sesi.
+
+    `expires_at` = batas idle baru (yang digeser), `hard_expires_at` =
+    batas mutlak yang tidak pernah digeser.
+    """
+
+    gateway_id: UUID
+    expires_at: int
+    hard_expires_at: int
+
+
+class SessionCloseOut(BaseModel):
+    """Hasil pencabutan sesi."""
+
+    gateway_id: UUID
+    revoked: bool
+    message: str
+
+
 class SessionExchangeOut(BaseModel):
     gateway_id: UUID
     # Tipe menentukan adapter yang dipakai proxy (ssh, rdp, db, ...).

@@ -11,7 +11,7 @@ const BASE_ALLOWED_HOSTS = [
   'localhost',
   '127.0.0.1',
   'sinflab.my.id',
-  'demo.sinflab.my.id',
+  'sinflab.my.id',
 ]
 
 // https://vite.dev/config/

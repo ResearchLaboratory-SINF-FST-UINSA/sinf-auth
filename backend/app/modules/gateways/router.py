@@ -32,6 +32,8 @@ from app.modules.gateways.schemas import (
     GatewayUpdate,
     SessionExchangeOut,
     SessionExchangeRequest,
+    SessionRefreshOut,
+    SessionCloseOut,
 )
 from app.modules.gateways.service import (
     GatewayError,
@@ -383,7 +385,7 @@ async def create_session(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Anda tidak punya akses ke gateway ini",
             )
-    token, expires_at = await service.issue_session(gateway, caller.id)
+    token, expires_at, hard_expires_at = await service.issue_session(gateway, caller.id)
     return GatewaySessionOut(
         gateway_id=gateway.id,
         token=token,
@@ -433,4 +435,72 @@ async def session_exchange(
         login_username=gateway.login_username,
         credential_type=gateway.credential_type,
         secret=secret,
+    )
+
+
+@router.post("/internal/session-refresh", response_model=SessionRefreshOut)
+async def session_refresh(
+    payload: SessionExchangeRequest,
+    x_service_token: str | None = Header(default=None, alias="X-Service-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Perpanjang masa hidup idle sesi.
+
+    Dipanggil service proxy saat halaman sesi sudah aktif di browser dan
+    mendekati batas idle. Batas mutlak token tidak digeser, jadi token
+    bocor tidak bisa diperpanjang selamanya.
+    """
+    if not crypto.verify_service_token(x_service_token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Service-Token tidak valid",
+        )
+    service = GatewayService(db)
+    try:
+        gateway, expires_at, hard_expires_at = await service.refresh_session(
+            payload.token
+        )
+    except GatewayNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except crypto.GatewayCryptoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except GatewayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SessionRefreshOut(
+        gateway_id=gateway.id,
+        expires_at=expires_at,
+        hard_expires_at=hard_expires_at,
+    )
+
+
+@router.post("/internal/session-close", response_model=SessionCloseOut)
+async def session_close(
+    payload: SessionExchangeRequest,
+    x_service_token: str | None = Header(default=None, alias="X-Service-Token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cabut satu sesi.
+
+    Dipanggil service proxy saat user menekan "Putuskan sesi". Setelah
+    dicabut, token tersebut tidak bisa lagi menukar kredensial — termasuk
+    oleh siapa pun yang menyimpan URL sesi.
+    """
+    if not crypto.verify_service_token(x_service_token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Service-Token tidak valid",
+        )
+    service = GatewayService(db)
+    try:
+        gateway = await service.close_session(payload.token)
+    except GatewayNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except crypto.GatewayCryptoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except GatewayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SessionCloseOut(
+        gateway_id=gateway.id,
+        revoked=True,
+        message="Sesi dicabut.",
     )

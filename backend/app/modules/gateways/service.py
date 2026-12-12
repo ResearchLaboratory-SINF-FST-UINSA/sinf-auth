@@ -27,12 +27,15 @@ from app.modules.gateways.models import (
     AUDIT_ROTATE,
     AUDIT_SESSION_EXCHANGE,
     AUDIT_SESSION_ISSUED,
+    AUDIT_SESSION_CLOSE,
+    AUDIT_SESSION_REFRESH,
     AUDIT_SHARE,
     AUDIT_UNSHARE,
     AUDIT_UPDATE,
     AUDIT_RESET_BY_ADMIN,
     Gateway,
     GatewayAuditLog,
+    GatewaySession,
     GatewayShare,
 )
 from app.modules.users.models import User
@@ -309,9 +312,20 @@ class GatewayService:
     async def revoke_sessions(self, gateway: Gateway, actor_id: UUID) -> int:
         """Cabut semua sesi aktif tanpa mengganti secret.
 
-        Token sesi memuat `credential_version`, jadi menaikkan versi
-        membuat token lama tidak berlaku lagi.
+        Dua hal dilakukan: baris `gateway_sessions` yang masih hidup
+        dicabut (supaya "Putuskan sesi" di sisi proxy berlaku), dan
+        `credential_version` dinaikkan sehingga token yang sudah
+        diterbitkan tapi belum pernah dipakai juga mati.
         """
+        now = int(time.time())
+        res = await self.db.execute(
+            select(GatewaySession).where(
+                GatewaySession.gateway_id == gateway.id,
+                GatewaySession.revoked_at.is_(None),
+            )
+        )
+        for session in res.scalars().all():
+            session.revoked_at = now
         gateway.credential_version = (gateway.credential_version or 1) + 1
         await self.db.commit()
         await self.db.refresh(gateway)
@@ -325,14 +339,74 @@ class GatewayService:
 
     async def issue_session(
         self, gateway: Gateway, actor_id: UUID
-    ) -> tuple[str, int]:
-        token, expires_at = crypto.issue_session_token(
+    ) -> tuple[str, int, int]:
+        """Terbitkan token sesi + baris registri sesinya.
+
+        Returns `(token, idle_expires_at, hard_expires_at)`.
+        """
+        session = GatewaySession(
+            gateway_id=gateway.id,
+            user_id=actor_id,
+            expires_at=0,
+            hard_expires_at=0,
+        )
+        self.db.add(session)
+        await self.db.flush()
+
+        token, expires_at, hard_expires_at = crypto.issue_session_token(
             gateway_id=str(gateway.id),
             user_id=str(actor_id),
             credential_version=gateway.credential_version or 1,
+            session_id=str(session.id),
         )
+        session.expires_at = expires_at
+        session.hard_expires_at = hard_expires_at
+        session.last_seen_at = int(time.time())
+        await self.db.commit()
         await self.audit(gateway, actor_id, AUDIT_SESSION_ISSUED)
-        return token, expires_at
+        return token, expires_at, hard_expires_at
+
+    async def _load_live_session(
+        self, payload: dict
+    ) -> tuple[GatewaySession, Gateway]:
+        """Ambil baris sesi yang masih hidup dari payload token.
+
+        Raise `GatewayError` bila sesi sudah dicabut atau kedaluwarsa —
+        inilah yang membuat "Putuskan sesi" benar-benar memutus akses.
+        """
+        raw_sid = payload.get("sid")
+        if not raw_sid:
+            raise GatewayError("Token sesi tidak berlaku (tanpa penanda sesi)")
+        try:
+            session_id = UUID(str(raw_sid))
+        except ValueError as exc:
+            raise GatewayError("Token sesi tidak berlaku (penanda sesi rusak)") from exc
+
+        res = await self.db.execute(
+            select(GatewaySession).where(GatewaySession.id == session_id)
+        )
+        session = res.scalar_one_or_none()
+        if session is None:
+            raise GatewayError("Token sesi tidak berlaku (sesi tidak dikenal)")
+
+        now = int(time.time())
+        if session.revoked_at is not None:
+            raise GatewayError("Sesi sudah dicabut.")
+        if now >= session.hard_expires_at:
+            raise GatewayError("Sesi sudah melewati batas umur maksimum.")
+        if now >= session.expires_at:
+            raise GatewayError("Sesi sudah kedaluwarsa (idle terlalu lama).")
+
+        gateway = await self.get(session.gateway_id)
+        if not gateway:
+            raise GatewayNotFound("Gateway tidak ditemukan")
+
+        # Version mismatch → kredensial sudah dirotasi, sesi lama mati.
+        if int(payload.get("cv", 0)) != (gateway.credential_version or 1):
+            raise GatewayError("Token sesi sudah tidak berlaku (kredensial dirotasi)")
+
+        session.last_seen_at = now
+        return session, gateway
 
     async def exchange_session(self, token: str) -> tuple[Gateway, str | None]:
         """Tukar token sesi → (gateway, secret) untuk service proxy.
@@ -341,20 +415,60 @@ class GatewayService:
         `X-Service-Token`. Secret tidak pernah sampai ke browser.
         """
         payload = crypto.decode_session_token(token)
-        gateway_id = payload.get("gw")
-        gateway = await self.get(UUID(str(gateway_id)))
-        if not gateway:
-            raise GatewayNotFound("Gateway tidak ditemukan")
-
-        # Version mismatch → kredensial sudah dirotasi, sesi lama mati.
-        if int(payload.get("cv", 0)) != (gateway.credential_version or 1):
-            raise GatewayError("Token sesi sudah tidak berlaku (kredensial dirotasi)")
+        _session, gateway = await self._load_live_session(payload)
 
         secret = crypto.decrypt_secret(gateway.credential_secret)
+        await self.db.commit()
         await self.audit(
             gateway, UUID(str(payload.get("sub"))), AUDIT_SESSION_EXCHANGE
         )
         return gateway, secret
+
+    async def refresh_session(self, token: str) -> tuple[Gateway, int, int]:
+        """Perpanjang masa hidup idle sesi.
+
+        Dipanggil proxy saat browser meminta penyegaran (jatuh tempo
+        idle). Batas mutlak `hard_expires_at` tidak digeser — jadi token
+        bocor tetap punya umur maksimum yang pasti.
+        """
+        payload = crypto.decode_session_token(token)
+        session, gateway = await self._load_live_session(payload)
+
+        now = int(time.time())
+        idle_ttl = settings.GATEWAY_SESSION_TTL_MINUTES * 60
+        new_expires_at = min(now + idle_ttl, session.hard_expires_at)
+        session.expires_at = new_expires_at
+        session.last_seen_at = now
+        await self.db.commit()
+        await self.audit(
+            gateway, UUID(str(payload.get("sub"))), AUDIT_SESSION_REFRESH
+        )
+        return gateway, new_expires_at, session.hard_expires_at
+
+    async def close_session(self, token: str) -> Gateway:
+        """Cabut satu sesi (tombol "Putuskan sesi").
+
+        Setelah dicabut, token itu tidak bisa dipakai menukar kredensial
+        lagi — termasuk oleh siapa pun yang menyimpan URL sesi.
+        """
+        payload = crypto.decode_session_token(token)
+        try:
+            session, gateway = await self._load_live_session(payload)
+        except GatewayError:
+            # Sesi yang sudah mati tidak perlu dicabut ulang; tetap
+            # kembalikan gateway bila bisa dibaca dari token.
+            gateway_id = payload.get("gw")
+            gateway = await self.get(UUID(str(gateway_id)))
+            if not gateway:
+                raise
+            return gateway
+
+        session.revoked_at = int(time.time())
+        await self.db.commit()
+        await self.audit(
+            gateway, UUID(str(payload.get("sub"))), AUDIT_SESSION_CLOSE
+        )
+        return gateway
 
     async def audit(
         self,
