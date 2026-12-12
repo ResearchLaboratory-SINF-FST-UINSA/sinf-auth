@@ -12,6 +12,8 @@ Konvensi key DB → field BE:
     app.version  → APP_VERSION
     site.tagline → SITE_TAGLINE
     smtp.from_name → SMTP_FROM_NAME
+    alert.enabled  → ALERT_ENABLED
+    alert.emails   → ALERT_EMAILS
 
 Tambah sesuai kebutuhan di `LIVE_FIELDS`. Tidak semua field cocok
 menjadi live — kredensial DB & Keycloak, SFTP host, dll. tetap
@@ -62,6 +64,15 @@ LIVE_FIELDS: dict[str, str] = {
     "smtp.from_name": "SMTP_FROM_NAME",
     "smtp.from_email": "SMTP_FROM_EMAIL",
     "smtp.reply_to_name": "SMTP_REPLY_TO_NAME",
+
+    # Monitoring / alerting aplikasi — dibaca per-iteration oleh background
+    # monitor, jadi harus live-update dari Admin UI tanpa restart.
+    "alert.enabled": "ALERT_ENABLED",
+    "alert.emails": "ALERT_EMAILS",
+    "alert.interval_minutes": "ALERT_INTERVAL_MINUTES",
+    "alert.renotify_hours": "ALERT_RENOTIFY_HOURS",
+    "alert.notify_recovery": "ALERT_NOTIFY_RECOVERY",
+    "alert.notify_degraded": "ALERT_NOTIFY_DEGRADED",
     # Brand — dipakai FE via /api/settings/public, tapi BE-side
     # cache juga ikut ter-populate (berguna untuk Open Graph metadata
     # kalau BE serve HTML di masa depan).
@@ -160,6 +171,58 @@ def get_smtp_secure() -> bool:
     return bool(val)
 
 
+def _parse_bool(value: Any) -> bool:
+    """Parse nilai setting boolean.
+
+    Nilai dari DB disimpan sebagai string (kolom TEXT), jadi "false" harus
+    di-parse eksplisit — `bool("false")` bernilai True. Kalau value sudah
+    bool (dari env/Pydantic), dipakai langsung.
+    """
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "on", "t")
+    return bool(value)
+
+
+def _parse_int(value: Any, default: int) -> int:
+    """Parse nilai setting integer.
+
+    Nilai dari DB bisa berupa string ("5" atau "5.0"). Kalau tidak bisa
+    diparse, fall back ke `default` supaya monitor tidak crash karena
+    setting yang salah ketik di Admin UI.
+    """
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+def get_alert_enabled() -> bool:
+    return _parse_bool(get_runtime_value("alert.enabled", settings.ALERT_ENABLED))
+
+
+def get_alert_emails() -> list[str]:
+    raw = get_runtime_value("alert.emails", settings.ALERT_EMAILS) or ""
+    return [e.strip() for e in str(raw).split(",") if e.strip()]
+
+
+def get_alert_interval_minutes() -> int:
+    raw = get_runtime_value("alert.interval_minutes", settings.ALERT_INTERVAL_MINUTES)
+    return _parse_int(raw, settings.ALERT_INTERVAL_MINUTES)
+
+
+def get_alert_renotify_hours() -> int:
+    raw = get_runtime_value("alert.renotify_hours", settings.ALERT_RENOTIFY_HOURS)
+    return _parse_int(raw, settings.ALERT_RENOTIFY_HOURS)
+
+
+def get_alert_notify_recovery() -> bool:
+    return _parse_bool(get_runtime_value("alert.notify_recovery", settings.ALERT_NOTIFY_RECOVERY))
+
+
+def get_alert_notify_degraded() -> bool:
+    return _parse_bool(get_runtime_value("alert.notify_degraded", settings.ALERT_NOTIFY_DEGRADED))
+
+
 # ---------------------------------------------------------------------------
 # Hydration (startup + manual refresh)
 # ---------------------------------------------------------------------------
@@ -245,6 +308,13 @@ __all__ = [
     "get_smtp_from_name",
     "get_smtp_from_email",
     "get_smtp_reply_to_name",
+
+    "get_alert_enabled",
+    "get_alert_emails",
+    "get_alert_interval_minutes",
+    "get_alert_renotify_hours",
+    "get_alert_notify_recovery",
+    "get_alert_notify_degraded",
     "hydrate_from_db",
     "reset_runtime_cache",
 ]

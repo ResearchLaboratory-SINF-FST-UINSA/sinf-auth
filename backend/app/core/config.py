@@ -92,6 +92,14 @@ class Settings(BaseSettings):
     SMTP_REPLY_TO_NAME: str = "One App API"
     SMTP_MAIL_TEST_TO: str = ""
 
+    # Monitoring / alerting aplikasi
+    ALERT_ENABLED: bool = True
+    ALERT_EMAILS: str = ""
+    ALERT_INTERVAL_MINUTES: int = 5
+    ALERT_RENOTIFY_HOURS: int = 6
+    ALERT_NOTIFY_RECOVERY: bool = True
+    ALERT_NOTIFY_DEGRADED: bool = True
+
     # ------------------------------------------------------------------
     # Remote Gateway
     # ------------------------------------------------------------------
