@@ -1023,10 +1023,10 @@ function GatewayNavGroup({
             <Link
               key={entry.path}
               to={entry.path}
-              className={`relative w-full h-8 flex items-center rounded-md pl-3 pr-2.5 gap-2.5 text-xs font-medium transition-colors ${
+              className={`relative w-full h-8 flex items-center rounded-md pl-3 pr-2.5 gap-2.5 text-xs font-medium transition-colors border-l-2 ${
                 active
-                  ? "bg-primary/10 text-primary"
-                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+                  ? "bg-primary/10 text-primary font-semibold border-primary"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 border-transparent"
               }`}
               title={entry.label}
             >

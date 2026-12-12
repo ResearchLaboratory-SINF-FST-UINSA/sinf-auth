@@ -363,11 +363,13 @@ mengimplementasikan kontrak itu:
    dirotasi) — ditangani backend.
 4. Membuka shell SSH ke target (adapter `asyncssh`) dan menyalakan web
    terminal (xterm.js) lewat WebSocket.
+5. Membuka sesi RDP ke target lewat worker terpisah (noVNC di browser).
 
 ```bash
 cd /home/sinf10/deploy/prod/sinf-gate
 docker compose up -d --build
-curl -fsS http://127.0.0.1:8090/healthz
+curl -fsS http://127.0.0.1:8090/healthz   # proxy
+curl -fsS http://127.0.0.1:8091/healthz   # worker RDP
 ```
 
 Env (`sinf-gate/.env`):
@@ -376,18 +378,33 @@ Env (`sinf-gate/.env`):
 |---|---|---|
 | `BACKEND_URL` | `http://127.0.0.1:8001` | backend SINF One Gate |
 | `GATEWAY_SERVICE_TOKEN` | sama dengan backend | shared secret tukar-token |
+| `RDP_WORKER_TOKEN` | acak, sendiri | shared secret proxy ↔ worker RDP |
+| `RDP_WORKER_URL` | `http://127.0.0.1:8091` | worker RDP |
+| `RDP_WORKER_PORT` | `8091` | port worker RDP |
 
-> **Penting — jaringan**: proxy jalan dengan `network_mode: host`. Dari
-> container dengan jaringan bridge, IP host sendiri (75.75.75.200) di-drop
-> firewall, sehingga proxy tidak bisa menjangkau backend maupun tunnel
-> menjangkau proxy. Dengan host network: backend dijangkau via
-> `127.0.0.1:8001`, dan tunnel (yang juga bridge) bisa menjangkau
-> `75.75.75.200:8090`.
+> **Penting — jaringan**: service `sinf-gate` (proxy) jalan dengan
+> `network_mode: host`. Dari container dengan jaringan bridge, IP host
+> sendiri (75.75.75.200) di-drop firewall, sehingga proxy tidak bisa
+> menjangkau backend maupun tunnel menjangkau proxy. Dengan host network:
+> backend dijangkau via `127.0.0.1:8001`, dan tunnel (yang juga bridge) bisa
+> menjangkau `75.75.75.200:8090`.
+>
+> Service `sinf-gate-rdp` (worker RDP) justru **harus** di jaringan bridge:
+> koneksi ke port RDP target dari namespace host menggantung di tahap
+> negosiasi X.224 (TCP connect berhasil, server tidak menjawab), sedangkan
+> dari bridge lancar. Jadi `xfreerdp3` hidup di bridge, proxy tetap di host
+> network. Keduanya bicara lewat loopback (`127.0.0.1:8091`) dengan header
+> `X-Worker-Token`.
 
-Adapter per tipe gateway: saat ini baru **SSH**. Tipe lain (rdp, db,
+Adapter per tipe gateway: saat ini **SSH** dan **RDP**. Tipe lain (db,
 compute, containers, storage, tunnel) dijawab proxy dengan pesan
 "adapter belum tersedia" — menambahkannya berarti menulis adapter baru di
 `sinf-gate/app/`.
+
+> **Cache aset statis**: halaman sesi disajikan dengan
+> `Cache-Control: no-store` dan URL aset diberi `?v=<hash isi file>`. Tanpa
+> itu Cloudflare menahan CSS versi lama beberapa jam dan tampilan sesi jadi
+> berantakan (ikon tanpa ukuran, panel meleset) walau HTML-nya sudah baru.
 
 ---
 

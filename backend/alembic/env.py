@@ -28,6 +28,7 @@ from app.modules.users.models import (
 )
 from app.modules.gateways.models import (
     Gateway,
+    GatewaySession,
     GatewayShare,
     GatewayAuditLog,
 )

@@ -23,25 +23,15 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { ComponentType } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import {
-  Search,
-  LayoutDashboard,
-  User,
-  AppWindow,
-  ShieldCheck,
-  Settings,
-  CheckCircle2,
-  ExternalLink,
-} from "lucide-react"
+import { Search, AppWindow, ExternalLink, Check } from "lucide-react"
 import {
   Dialog,
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { usePortalApps } from "@/api/hooks"
-import { isSysAdmin, canAccessApprovals, readAuthRoles } from "@/lib/permissions"
+import { readAuthRoles } from "@/lib/permissions"
 import {
   filterAppsByUserAccess,
   iconContainerClass,
@@ -49,54 +39,13 @@ import {
   iconPlaceholderClass,
 } from "@/lib/apps"
 import { AUTH_COOKIE, readCookie } from "@/lib/cookies"
-
-type IconComponent = ComponentType<{ className?: string }>
-
-interface NavItem {
-  label: string
-  icon: IconComponent
-  path: string
-}
-
-interface CommandItem {
-  id: string
-  label: string
-  group: string
-  icon: IconComponent
-  iconUrl?: string | null
-  action: () => void
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
-  { label: "Profile", icon: User, path: "/profile" },
-  { label: "All Apps", icon: AppWindow, path: "/apps" },
-  { label: "Role", icon: ShieldCheck, path: "/role" },
-]
-
-const ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: "Admin Overview", icon: ShieldCheck, path: "/admin" },
-  { label: "Admin Roles", icon: ShieldCheck, path: "/admin/roles" },
-  { label: "Admin Apps", icon: AppWindow, path: "/admin/apps" },
-  { label: "Admin Configuration", icon: Settings, path: "/admin/settings" },
-]
-
-const APPROVAL_NAV: NavItem = {
-  label: "Persetujuan Peran",
-  icon: CheckCircle2,
-  path: "/approvals",
-}
-
-type PortalApp = {
-  id: string
-  name: string
-  slug: string
-  app_url: string
-  icon_url?: string | null
-  display_order: number
-  category?: string | null
-  allowed_role_codes?: string[]
-}
+import { useTheme } from "@/components/providers/theme-provider"
+import {
+  buildCommandItems,
+  filterCommandItems,
+  type CommandItem,
+  type PortalApp,
+} from "@/components/command/palette-items"
 
 export function GlobalSearchPalette() {
   const navigate = useNavigate()
@@ -106,6 +55,7 @@ export function GlobalSearchPalette() {
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const { theme, setTheme } = useTheme()
 
   // Tentukan apakah user ter-autentikasi. GlobalSearchPalette di-mount di
   // root untuk SEMUA route — termasuk landing page publik `/` di mana
@@ -120,63 +70,21 @@ export function GlobalSearchPalette() {
   const appsQ = usePortalApps({ enabled: hasToken })
 
   const items: CommandItem[] = useMemo(() => {
-    const out: CommandItem[] = []
-    const userRoles = readAuthRoles().all
-
-    for (const it of NAV_ITEMS) {
-      out.push({
-        id: `nav:${it.path}`,
-        label: it.label,
-        group: "Navigasi",
-        icon: it.icon,
-        action: () => navigate(it.path),
-      })
-    }
-
-    if (isSysAdmin(userRoles)) {
-      for (const it of ADMIN_NAV_ITEMS) {
-        out.push({
-          id: `admin:${it.path}`,
-          label: it.label,
-          group: "Admin",
-          icon: it.icon,
-          action: () => navigate(it.path),
-        })
-      }
-    }
-
-    if (canAccessApprovals(userRoles)) {
-      out.push({
-        id: `approval:${APPROVAL_NAV.path}`,
-        label: APPROVAL_NAV.label,
-        group: "Approval",
-        icon: APPROVAL_NAV.icon,
-        action: () => navigate(APPROVAL_NAV.path),
-      })
-    }
-
-    const apps = filterAppsByUserAccess(
-      (appsQ.data ?? []) as PortalApp[],
-      userRoles,
-    )
-    for (const app of apps) {
-      out.push({
-        id: `app:${app.id}`,
-        label: app.name,
-        group: "Aplikasi",
-        icon: AppWindow,
-        iconUrl: app.icon_url,
-        action: () => {
-          const win = window.open(app.app_url, "_blank")
-          if (win) {
-            win.opener = null
-          }
-        },
-      })
-    }
-
-    return out
-  }, [navigate, appsQ.data])
+    return buildCommandItems({
+      userRoles: readAuthRoles().all,
+      apps: (appsQ.data ?? []) as PortalApp[],
+      filterApps: filterAppsByUserAccess,
+      navigate,
+      openExternal: (url: string) => {
+        const win = window.open(url, "_blank")
+        if (win) {
+          win.opener = null
+        }
+      },
+      theme,
+      setTheme: (mode) => setTheme(mode),
+    })
+  }, [navigate, appsQ.data, theme])
 
   // Reset saat dibuka/tutup.
   useEffect(() => {
@@ -192,9 +100,7 @@ export function GlobalSearchPalette() {
   }, [query])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter((it) => it.label.toLowerCase().includes(q))
+    return filterCommandItems(items, query)
   }, [items, query])
 
   const grouped = useMemo(() => {
@@ -343,10 +249,10 @@ export function GlobalSearchPalette() {
                       data-cmd-index={idx}
                       onClick={() => it.action()}
                       onMouseEnter={() => setActiveIndex(idx)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-left transition-colors ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm text-left transition-colors border-l-2 ${
                         idx === activeIndex
-                          ? "bg-primary/10 text-primary"
-                          : "text-foreground hover:bg-muted"
+                          ? "bg-primary/10 text-primary font-semibold border-primary"
+                          : "text-foreground hover:bg-muted border-transparent"
                       }`}
                     >
                       {/* Render Icon sama persis dengan Sidebar */}
@@ -365,6 +271,9 @@ export function GlobalSearchPalette() {
                       )}
 
                       <span className="flex-1 truncate">{it.label}</span>
+                      {it.checked && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      )}
                       {it.id.startsWith("app:") && (
                         <ExternalLink className="h-3 w-3 text-muted-foreground opacity-60" />
                       )}

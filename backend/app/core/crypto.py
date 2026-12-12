@@ -137,25 +137,42 @@ def issue_session_token(
     gateway_id: str,
     user_id: str,
     credential_version: int,
+    session_id: str,
     ttl_minutes: int | None = None,
-) -> tuple[str, int]:
+    hard_ttl_minutes: int | None = None,
+) -> tuple[str, int, int]:
     """Terbitkan token sesi broker.
 
-    Returns `(token, expires_at_epoch)`.
+    Returns `(token, idle_expires_at, hard_expires_at)`.
+
+    `session_id` menjadi claim `sid` — penunjuk baris `gateway_sessions`
+    yang menyimpan status pencabutan dan masa hidup idle. Tanpa claim ini
+    token tidak bisa dicabut sebelum kedaluwarsa.
+
+    `hard_ttl_minutes` adalah batas mutlak yang tidak digeser saat sesi
+    disegarkan; melewati batas itu token dianggap kedaluwarsa walau
+    masih diputar ulang.
     """
     ttl = ttl_minutes if ttl_minutes is not None else settings.GATEWAY_SESSION_TTL_MINUTES
+    hard_ttl = (
+        hard_ttl_minutes
+        if hard_ttl_minutes is not None
+        else settings.GATEWAY_SESSION_HARD_TTL_MINUTES
+    )
     now = int(time.time())
     expires_at = now + max(1, ttl) * 60
+    hard_expires_at = now + max(1, hard_ttl) * 60
     payload: dict[str, Any] = {
         "typ": SESSION_TOKEN_TYPE,
         "sub": user_id,
         "gw": gateway_id,
         "cv": credential_version,
+        "sid": session_id,
         "iat": now,
-        "exp": expires_at,
+        "exp": hard_expires_at,
     }
     token = jwt.encode(payload, session_signing_key(), algorithm=SESSION_TOKEN_ALG)
-    return token, expires_at
+    return token, expires_at, hard_expires_at
 
 
 def decode_session_token(token: str) -> dict[str, Any]:

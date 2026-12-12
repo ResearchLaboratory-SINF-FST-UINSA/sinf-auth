@@ -110,8 +110,12 @@ class Settings(BaseSettings):
     # Shared secret untuk endpoint tukar-token internal yang dipakai
     # service proxy SINF Gate mengambil kredensial gateway.
     GATEWAY_SERVICE_TOKEN: str = ""
-    # Masa berlaku token sesi broker (menit).
+    # Masa berlaku token sesi broker (menit) — batas idle. Digeser
+    # setiap kali sesi disegarkan.
     GATEWAY_SESSION_TTL_MINUTES: int = 15
+    # Batas mutlak umur token sesi (menit). Tidak pernah digeser saat
+    # sesi disegarkan, jadi token bocor punya umur maksimum yang pasti.
+    GATEWAY_SESSION_HARD_TTL_MINUTES: int = 480
     # Base URL service proxy SINF Gate — dipakai menyusun URL sesi yang
     # dibuka user di browser.
     GATEWAY_PROXY_BASE_URL: str = "https://gw.sinflab.my.id"
@@ -159,6 +163,21 @@ class Settings(BaseSettings):
         if ttl <= 0:
             raise ValueError(
                 f"GATEWAY_SESSION_TTL_MINUTES harus > 0, dapat {ttl}"
+            )
+        return ttl
+
+    @field_validator("GATEWAY_SESSION_HARD_TTL_MINUTES", mode="before")
+    @classmethod
+    def _normalize_gateway_hard_ttl(cls, v: int | str | None) -> int:
+        try:
+            ttl = int(v) if v is not None else 480
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"GATEWAY_SESSION_HARD_TTL_MINUTES harus angka bulat, dapat {v!r}"
+            )
+        if ttl <= 0:
+            raise ValueError(
+                f"GATEWAY_SESSION_HARD_TTL_MINUTES harus > 0, dapat {ttl}"
             )
         return ttl
 

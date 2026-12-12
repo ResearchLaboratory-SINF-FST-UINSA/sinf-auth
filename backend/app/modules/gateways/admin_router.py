@@ -175,7 +175,7 @@ async def create_admin_session(
     gateway = await service.get(gateway_id)
     if not gateway:
         raise HTTPException(status_code=404, detail="Gateway tidak ditemukan")
-    token, expires_at = await service.issue_session(gateway, caller.id)
+    token, expires_at, _hard_expires_at = await service.issue_session(gateway, caller.id)
     return GatewaySessionOut(
         gateway_id=gateway.id,
         token=token,

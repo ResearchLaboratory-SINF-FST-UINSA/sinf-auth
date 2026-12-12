@@ -1,11 +1,12 @@
 """Model untuk Remote Gateway — koneksi yang dibuat user sendiri.
 
-Tiga tabel:
+Empat tabel:
 
 - `gateways`   — satu record koneksi (SSH, RDP, DB, dsb.) milik satu user.
 - `gateway_shares` — record gateway yang dibagikan ke user lain.
 - `gateway_audit_log` — jejak aksi penting (buat, edit, share, reveal,
   reset kredensial, terbitnya sesi).
+- `gateway_sessions` — sesi aktif yang sedang dibuka lewat broker.
 
 Catatan desain kredensial:
 
@@ -13,7 +14,16 @@ Catatan desain kredensial:
   mengembalikan kolom ini ke admin — hanya owner (lihat router).
 - `credential_version` naik setiap kali secret dirotasi. Token sesi
   broker membawa versi ini, sehingga sesi lama otomatis invalid begitu
-  kredensial berubah tanpa perlu tabel session.
+  kredensial berubah.
+
+Catatan desain sesi:
+
+- Token sesi membawa claim `sid` yang menunjuk baris `gateway_sessions`.
+  Baris itu yang menyimpan masa hidup idle dan status pencabutan — JWT
+  sendiri tidak bisa dicabut karena tidak menyimpan state.
+- `expires_at` (idle) digeser tiap kali sesi disegarkan; `hard_expires_at`
+  adalah batas mutlak yang tidak pernah digeser, sehingga token bocor
+  tidak bisa dipakai selamanya.
 """
 from __future__ import annotations
 
@@ -86,6 +96,8 @@ AUDIT_RESET_BY_ADMIN = "reset_by_admin"
 AUDIT_SESSION_ISSUED = "session_issued"
 AUDIT_SESSION_EXCHANGE = "session_exchange"
 AUDIT_REVOKE_SESSIONS = "revoke_sessions"
+AUDIT_SESSION_REFRESH = "session_refresh"
+AUDIT_SESSION_CLOSE = "session_close"
 
 
 class Gateway(Base):
@@ -174,6 +186,52 @@ class GatewayShare(Base):
     gateway = relationship("Gateway", back_populates="shares")
     shared_with = relationship("User", foreign_keys=[shared_with_id])
     sharer = relationship("User", foreign_keys=[created_by])
+
+
+class GatewaySession(Base):
+    """Sesi broker yang sedang hidup.
+
+    Token sesi (JWT) menunjuk baris ini lewat claim `sid`. Karena JWT
+    tidak menyimpan state, pencabutan dan perpanjangan idle harus
+    dicatat di sini.
+    """
+
+    __tablename__ = "gateway_sessions"
+    __table_args__ = (
+        Index("ix_gateway_sessions_gateway_id", "gateway_id"),
+        Index("ix_gateway_sessions_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    gateway_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("gateways.id", ondelete="CASCADE"), nullable=False
+    )
+    # Siapa yang membuka sesi (owner, penerima share, atau admin).
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Batas idle: digeser setiap kali sesi disegarkan.
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Batas mutlak: tidak pernah digeser, jadi token bocor punya umur
+    # maksimum yang pasti.
+    hard_expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Terisi saat sesi dicabut (user menekan "Putuskan sesi" atau admin
+    # mencabut seluruh sesi gateway).
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_seen_at: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=lambda: int(time.time())
+    )
+    created_at: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=lambda: int(time.time())
+    )
+
+    gateway = relationship("Gateway")
+    user = relationship("User")
 
 
 class GatewayAuditLog(Base):
