@@ -421,33 +421,53 @@ Repo punya dua workflow di `.github/workflows/`:
 | Workflow | Trigger | Isi |
 |---|---|---|
 | `ci.yml` | PR & push ke `dev`/`main` | Validasi: import backend, `npm run lint` (non-blocking), `npm run build`, `docker compose config` untuk semua file compose |
-| `deploy.yml` | push ke `dev`/`main` + manual | Build image → push ke GHCR → (khusus `main`) deploy via SSH |
+| `build.yml` | push ke `dev`/`main` + manual | Build image backend & frontend lalu push ke GitHub Container Registry |
 
-Tag image di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,frontend}`:
+Image disimpan di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,frontend}`:
 
 - `dev` — branch `dev`
 - `latest` — branch `main`
-- `sha-<commit>` — tag immutable, **ini yang dipakai saat deploy** (rollback deterministik)
+- `sha-<commit>` — tag immutable per commit (paling aman untuk deploy)
 
-Deploy memakai `docker-compose.release.yml` (file terpisah yang **menarik** image dari GHCR,
-tanpa blok `build:`):
+Deploy **dilakukan manual di server** memakai `docker-compose.release.yml` (file terpisah yang
+menarik image dari GHCR, tanpa blok `build:`):
 
 ```bash
-# Manual deploy / rollback di server
+# 1. Login ke GHCR (paket ini private)
+echo "$GHCR_TOKEN" | docker login ghcr.io -u labsifst --password-stdin
+
+# 2. Ambil compose release ke server (file ini ada di repo)
 cd /home/sinf10/deploy/prod/sinf-auth
+cp <path-repo>/docker-compose.release.yml .
+
+# 3. Pull image sesuai tag yang mau dideploy
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml pull
+
+# 4. Migrasi DB (opsional, tapi biasanya perlu)
+IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml run --rm backend alembic upgrade head
+
+# 5. Start / restart stack
 IMAGE_TAG=sha-<commit> docker compose -f docker-compose.release.yml up -d
+
+# 6. Verifikasi
+docker compose -f docker-compose.release.yml ps
+curl -fsS http://127.0.0.1:3009/healthz
+curl -fsS http://127.0.0.1:3009/api/health
+curl -fsS http://127.0.0.1:8002/health
 ```
 
-Konfigurasi yang dipakai workflow (GitHub repo → Settings → Secrets and variables):
+Rollback: jalankan langkah 3–5 dengan `IMAGE_TAG` commit sebelumnya.
 
-- **Secrets**: `SSH_PRIVATE_KEY` (deploy key), `SSH_KNOWN_HOSTS`
-- **Variables**: `SSH_HOST`, `SSH_USER`, `SSH_PORT`, `DEPLOY_DIR`, `IMAGE_NAMESPACE`
+Konfigurasi GitHub yang dipakai workflow:
+
+- **Variable** `IMAGE_NAMESPACE` = `researchlaboratory-sinf-fst-uinsa` (namespace GHCR).
+  Ganti nilainya kalau image mau disimpan di user/namespace lain.
 
 Port produksi diambil dari `.env` di root project: `FE_PORT_PROD=3009`, `BE_PORT_PROD=8002`.
 Stack produksi memakai container `sinf-auth-backend-prod` / `sinf-auth-frontend-prod`
 dan network `sinf-net-prod`, terpisah dari compose dev/staging.
 
-> Deploy otomatis menjalankan `alembic upgrade head` sebelum container restarted.
 > Environment systemd `sinf-auth-backend` / `sinf-auth-frontend` (port 8001/3008) dipakai
-> untuk environment demo/dev dan **tidak** disentuh oleh workflow.
+> untuk environment demo/dev dan **tidak** disentuh oleh stack produksi.
+
 
