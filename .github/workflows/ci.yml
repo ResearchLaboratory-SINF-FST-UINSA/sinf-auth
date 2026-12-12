@@ -100,14 +100,11 @@ jobs:
 
       - name: Validate compose files
         run: |
-          # env_file yang di-referensikan compose ada di server tapi gitignored,
-          # jadi dibuatkan placeholder agar `config` tidak gagal.
-          for f in backend/.env backend/.env.production backend/.env.staging backend/.env.development; do
-            [ -f "$f" ] || touch "$f"
-          done
+          # Tidak ada compose yang memakai `env_file:` lagi, jadi tidak perlu
+          # membuat file .env placeholder di runner.
           # docker-compose.dev.yml hanya overlay → divalidasi bersama base.
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
-          for f in docker-compose.yml docker-compose.staging.yml docker-compose.prod.yml; do
+          for f in docker-compose.yml docker-compose.staging.yml; do
             echo "::group::$f"
             docker compose -f "$f" config -q
             echo "::endgroup::"

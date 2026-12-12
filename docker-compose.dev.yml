@@ -1,25 +1,32 @@
 # =============================================================================
-# docker-compose.dev.yml — overlay untuk development (hot-reload)
+# docker-compose.dev.yml — overlay untuk lingkungan DEV (lokal, hot-reload)
 # -----------------------------------------------------------------------------
-# Cara pakai:
+# File ini HANYA untuk pengembangan lokal di mesin developer.
+# Dipakai berpasangan dengan `docker-compose.yml`:
+#
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 #
 # Override:
-#   - Mount kode sumber ke container → uvicorn --reload
-#   - Publish BE port ke host agar Swagger / curl langsung accessible
-#   - Build FE in-place (--reload untuk Vite via override command)
-#   - APP_ENV=development untuk stacktrace verbose & SQL echo
-#   - LOG_LEVEL=DEBUG
+#   - Build image dari source (frontend/backend) dengan nama image lokal
+#   - Mount kode sumber ke container → uvicorn --reload / vite HMR
+#   - Publish BE port ke host agar Swagger / curl bisa diakses langsung
+#   - DEBUG=True di backend, LOG_LEVEL=DEBUG
+#
+#.env backend TIDAK di-load lewat `env_file:` (supaya file ini aman kalau
+#terupload ke Portainer). Ekspor dulu sebelum menjalankan:
+#
+#   set -a; . backend/.env.development; . backend/.env; set +a
+#
 # =============================================================================
 
 services:
 
   backend:
+    image: sinf-auth-backend:dev-local
     build:
+      context: ./backend
+      dockerfile: Dockerfile
       target: runtime
-    env_file:
-      - ./backend/.env.development
-      - ./backend/.env
     command:
       - sh
       - -c
@@ -35,19 +42,44 @@ services:
       - /app/app/__pycache__
       - /app/alembic/__pycache__
     environment:
-      APP_ENV: "development"
+      APP_ENV: "${APP_ENV:-development}"
       HOST: "0.0.0.0"
       PORT: "8001"
-      LOG_LEVEL: "DEBUG"
-      LOG_FORMAT: "plain"
-      DEBUG: "True"
-      CORS_ORIGINS: "http://localhost:3008,http://localhost:5173,http://127.0.0.1:3008"
+      LOG_LEVEL: "${LOG_LEVEL:-DEBUG}"
+      LOG_FORMAT: "${LOG_FORMAT:-plain}"
+      DEBUG: "${DEBUG:-True}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3008,http://localhost:5173,http://127.0.0.1:3008}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      DATABASE_URL_SYNC: "${DATABASE_URL_SYNC:-}"
+      KEYCLOAK_URL: "${KEYCLOAK_URL:-https://sso.sinflab.my.id}"
+      KEYCLOAK_REALM: "${KEYCLOAK_REALM:-SINF-UINSA}"
+      KEYCLOAK_CLIENT_ID: "${KEYCLOAK_CLIENT_ID:-sinf-web-client}"
+      KEYCLOAK_AUTHZ_CLIENT_ID: "${KEYCLOAK_AUTHZ_CLIENT_ID:-sinf-web-client}"
+      KEYCLOAK_CLIENT_SECRET: "${KEYCLOAK_CLIENT_SECRET:-}"
+      KEYCLOAK_ADMIN_CLIENT_ID: "${KEYCLOAK_ADMIN_CLIENT_ID:-sinf-web-admin}"
+      KEYCLOAK_ADMIN_CLIENT_SECRET: "${KEYCLOAK_ADMIN_CLIENT_SECRET:-}"
+      OPA_URL: "${OPA_URL:-http://75.75.75.50:8181}"
+      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-}"
+      FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_FROM_NAME: "${SMTP_FROM_NAME:-One App API}"
+      SMTP_FROM_EMAIL: "${SMTP_FROM_EMAIL:-}"
+      SMTP_REPLY_TO_NAME: "${SMTP_REPLY_TO_NAME:-One App API}"
+      SMTP_MAIL_TEST_TO: "${SMTP_MAIL_TEST_TO:-}"
     # Expose ke host untuk Swagger & curl langsung di dev. JANGAN expose di
     # production (lihat docker-compose.yml).
     ports:
       - "8001:8001"
 
   frontend:
+    image: sinf-auth-frontend:dev-local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     # Pakai image ringan dengan entry script yang menjalankan `vite` (bukan
     # `npm run build`). Untuk itu, override command-nya di sini.
     command:
@@ -59,7 +91,7 @@ services:
       - /app/node_modules
     environment:
       # Saat dev pakai Vite via host BE, override VITE URL ke localhost:8001.
-      VITE_SINF_AUTH_API_URL: http://localhost:8001
-      VITE_SINF_AUTH_API_PREFIX: /api
+      VITE_SINF_AUTH_API_URL: "${VITE_SINF_AUTH_API_URL:-http://localhost:8001}"
+      VITE_SINF_AUTH_API_PREFIX: "${VITE_SINF_AUTH_API_PREFIX:-/api}"
     ports:
       - "3008:3008"

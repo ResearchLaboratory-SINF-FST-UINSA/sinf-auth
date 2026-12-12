@@ -14,14 +14,14 @@
 #   backend/.env.production  → default produksi
 #   backend/.env             → override/secret lokal
 # File tersebut diekspor jadi environment variables, lalu dibaca
-# `docker-compose.prod.yml` (compose yang sama dipakai di Portainer).
+# `docker-compose.yml` (compose yang sama dipakai di Portainer).
 # =============================================================================
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-COMPOSE_FILE="docker-compose.prod.yml"
+COMPOSE_FILE="docker-compose.yml"
 IMAGE_TAG="${1:-${IMAGE_TAG:-latest}}"
 IMAGE_NAMESPACE="${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}"
 
