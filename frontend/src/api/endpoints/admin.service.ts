@@ -63,6 +63,11 @@ export interface ExternalApplication {
   icon_url?: string | null
   display_order: number
   is_active: boolean
+  /** Konfigurasi probe health (lihat backend schemas.py::_HealthFieldsBase). */
+  health_enabled: boolean
+  health_url?: string | null
+  health_path: string
+  health_timeout_ms: number
   /** Diisi hanya oleh GET /api/admin/apps (pakai selectinload). */
   allowed_roles?: Array<{
     id: string
@@ -77,6 +82,10 @@ export interface AppCreatePayload {
   icon_url?: string | null
   display_order?: number
   is_active?: boolean
+  health_enabled?: boolean
+  health_url?: string | null
+  health_path?: string
+  health_timeout_ms?: number
 }
 
 export interface AppUpdatePayload {
@@ -86,6 +95,10 @@ export interface AppUpdatePayload {
   icon_url?: string | null
   display_order?: number | null
   is_active?: boolean | null
+  health_enabled?: boolean
+  health_url?: string | null
+  health_path?: string
+  health_timeout_ms?: number
 }
 
 export interface AssignRolesToAppPayload {

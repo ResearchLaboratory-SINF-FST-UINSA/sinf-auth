@@ -346,6 +346,25 @@ function AppTile({ app, onEdit, onDelete, onAssignRoles }: AppTileProps) {
           )}
         </div>
 
+        {/* Health */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+            Health Check
+          </span>
+          {app.health_enabled !== false ? (
+            <Badge
+              variant="secondary"
+              className="text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-transparent"
+            >
+              Aktif
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-[10px] text-muted-foreground">
+              Non-aktif
+            </Badge>
+          )}
+        </div>
+
         {/* Actions */}
         <div className="flex items-center justify-between gap-1 pt-1 border-t">
           <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
