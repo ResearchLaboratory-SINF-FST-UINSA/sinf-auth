@@ -7,8 +7,9 @@ from sqlalchemy import (
     Text,
     Integer,
     ForeignKey,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -135,6 +136,12 @@ class ExternalApplication(Base):
     display_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # Health check
+    health_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    health_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    health_path: Mapped[str] = mapped_column(String(255), default="/health", server_default="/health")
+    health_timeout_ms: Mapped[int] = mapped_column(Integer, default=5000, server_default="5000")
+
     allowed_roles = relationship("ApplicationAllowedRole", back_populates="application", cascade="all, delete-orphan")
 
 
@@ -174,3 +181,41 @@ class EmailVerification(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, default=lambda: int(time.time()))
 
     user = relationship("User", back_populates="verifications")
+
+
+class UserAppPreference(Base):
+    """Preferensi tampilan aplikasi milik satu user (kategori, bookmark, urutan)."""
+
+    __tablename__ = "user_app_preferences"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+
+    categories: Mapped[dict | list | None] = mapped_column(JSONB, nullable=True, default=list)
+    app_categories: Mapped[dict | None] = mapped_column(JSONB, nullable=True, default=dict)
+    favorites: Mapped[list | None] = mapped_column(JSONB, nullable=True, default=list)
+
+    sort_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="default")
+    view_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="grid")
+
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=lambda: int(time.time()))
+
+
+class AppHealthState(Base):
+    """Status kesehatan terakhir per aplikasi — dasar deteksi transisi untuk alert."""
+
+    __tablename__ = "app_health_states"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    app_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("external_applications.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="unknown")
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    last_checked_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    last_changed_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    last_notified_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    notified_status: Mapped[str | None] = mapped_column(String(20), nullable=True)

@@ -8,8 +8,9 @@
  *             /api/auth/verify-otp, /api/auth/claim-role
  *  - Users:   GET /api/users/me, GET /api/users/roles,
  *             GET /api/users/pending-approvals, POST /api/users/approve-role,
- *             POST /api/users/profile/student, /api/users/profile/employee
- *  - Portal:  GET /api/portal/apps
+ *             POST /api/users/profile/student, /api/users/profile/employee,
+ *             GET|PUT /api/users/me/app-preferences
+ *  - Portal:  GET /api/portal/apps, GET /api/portal/apps/health
  *
  * env (Vite):
  *  - VITE_SINF_AUTH_API_URL     → origin backend, mis. http://75.75.75.50:8001
@@ -57,9 +58,11 @@ export const BACKEND_CONFIG = {
       changePassword: "/users/me/password",
       loginHistory: "/users/login-history",
       myRoleRequests: "/users/role-requests/mine",
+      appPreferences: "/users/me/app-preferences",
     },
     portal: {
       apps: "/portal/apps",
+      health: "/portal/apps/health",
     },
     admin: {
       roles: "/admin/roles",

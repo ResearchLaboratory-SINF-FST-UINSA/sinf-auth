@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.dependencies import get_db, get_current_user
@@ -5,14 +8,71 @@ from app.common.permissions import require_permission
 from app.modules.users.service import UserService
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import UserProfileResponse, RoleApprovalAction
+from app.modules.users.health_service import (
+    HealthResult,
+    health_cache,
+    parse_health_target,
+    probe_health,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, Role, StudentProfile, EmployeeProfile, User
+from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, Role, StudentProfile, EmployeeProfile, User, UserAppPreference
 from app.modules.users.schemas import StudentProfileCreate, EmployeeProfileCreate, RoleResponse
+from app.modules.users.preferences import (
+    AppPreferencesOut,
+    AppPreferencesUpdate,
+    default_preferences,
+    merge_preferences,
+)
 
 
 router = APIRouter(tags=["Users"])
 portal_router = APIRouter(tags=["Portal"])
+
+
+def _user_role_codes(current_user: dict) -> set[str]:
+    """Kode role yang dimiliki caller.
+
+    Gabungkan role dari Keycloak `realm_access.roles` dan `groups`, lalu
+    normalisasi: hapus prefix `/` supaya pencocokan dengan `role.code`
+    (yang tidak ber-prefix) tetap konsisten.
+    """
+    realm = current_user.get("realm_access", {}) or {}
+    realm_roles = realm.get("roles", []) if isinstance(realm, dict) else []
+    raw = set(current_user.get("groups", []) or []) | set(realm_roles or [])
+    return {r.replace("/", "") for r in raw if isinstance(r, str)}
+
+
+async def _accessible_apps(
+    db: AsyncSession,
+    current_user: dict,
+    default_allow: bool = False,
+) -> list[ExternalApplication]:
+    """Aplikasi aktif yang boleh diakses user.
+
+    Default-deny: aplikasi hanya tampil bila ada role user yang cocok dengan
+    `allowed_roles`. `default_allow=True` (dipakai `/apps-all`) membuat
+    aplikasi tanpa `allowed_roles` diperlakukan sebagai publik.
+    """
+    user_roles = _user_role_codes(current_user)
+    query = (
+        select(ExternalApplication)
+        .where(ExternalApplication.is_active == True)
+        .options(selectinload(ExternalApplication.allowed_roles).selectinload(ApplicationAllowedRole.role))
+        .order_by(ExternalApplication.display_order.asc())
+    )
+    res = await db.execute(query)
+    apps = res.scalars().all()
+
+    accessible = []
+    for app in apps:
+        codes = [m.role.code for m in app.allowed_roles if m.role]
+        if default_allow and not codes:
+            accessible.append(app)
+            continue
+        if any(c in user_roles for c in codes):
+            accessible.append(app)
+    return accessible
 
 
 @router.get("/me", response_model=UserProfileResponse)
@@ -22,6 +82,95 @@ async def get_my_profile(
 ):
     service = UserService(db)
     return await service.get_current_profile(current_user["sub"])
+
+
+async def _load_preference(db: AsyncSession, current_user: dict):
+    """Ambil user dari JWT lalu baris preferensi miliknya (bisa None)."""
+    user_res = await db.execute(select(User).where(User.keycloak_id == current_user["sub"]))
+    user = user_res.scalar_one()
+    pref_res = await db.execute(
+        select(UserAppPreference).where(UserAppPreference.user_id == user.id)
+    )
+    return user, pref_res.scalar_one_or_none()
+
+
+@router.get("/me/app-preferences", response_model=AppPreferencesOut)
+async def get_my_app_preferences(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Preferensi tampilan aplikasi milik caller.
+
+    Kalau caller belum pernah menyimpan preferensi, barisnya dibuat dengan
+    kategori bawaan lalu dikembalikan. Baris yang sudah ada dikembalikan apa
+    adanya — termasuk kategorinya yang sengaja dikosongkan user.
+    """
+    user, existing = await _load_preference(db, current_user)
+    if not existing:
+        initial = default_preferences()
+        existing = UserAppPreference(
+            user_id=user.id,
+            categories=initial.categories,
+            app_categories=initial.app_categories,
+            favorites=initial.favorites,
+            sort_mode=initial.sort_mode,
+            view_mode=initial.view_mode,
+            updated_at=int(time.time()),
+        )
+        db.add(existing)
+        await db.commit()
+        return initial
+    return AppPreferencesOut(
+        categories=existing.categories or [],
+        app_categories=existing.app_categories or {},
+        favorites=existing.favorites or [],
+        sort_mode=existing.sort_mode,
+        view_mode=existing.view_mode,
+    )
+
+
+@router.put("/me/app-preferences", response_model=AppPreferencesOut)
+async def put_my_app_preferences(
+    payload: AppPreferencesUpdate,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Simpan preferensi tampilan aplikasi (upsert + partial merge).
+
+    Section yang tidak dikirim (None) mempertahankan nilai lama.
+    """
+    user, existing = await _load_preference(db, current_user)
+    if existing:
+        current = AppPreferencesOut(
+            categories=existing.categories or [],
+            app_categories=existing.app_categories or {},
+            favorites=existing.favorites or [],
+            sort_mode=existing.sort_mode,
+            view_mode=existing.view_mode,
+        )
+    else:
+        current = default_preferences()
+    merged = merge_preferences(current, payload)
+    now = int(time.time())
+    if existing:
+        existing.categories = merged.categories
+        existing.app_categories = merged.app_categories
+        existing.favorites = merged.favorites
+        existing.sort_mode = merged.sort_mode
+        existing.view_mode = merged.view_mode
+        existing.updated_at = now
+    else:
+        db.add(UserAppPreference(
+            user_id=user.id,
+            categories=merged.categories,
+            app_categories=merged.app_categories,
+            favorites=merged.favorites,
+            sort_mode=merged.sort_mode,
+            view_mode=merged.view_mode,
+            updated_at=now,
+        ))
+    await db.commit()
+    return merged
 
 
 @router.get("/login-history")
@@ -130,32 +279,21 @@ async def get_my_applications(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    user_roles = current_user.get("groups", [])
-    
-    # Ambil aplikasi aktif beserta role yang diizinkan
-    query = (
-        select(ExternalApplication)
-        .where(ExternalApplication.is_active == True)
-        .options(selectinload(ExternalApplication.allowed_roles).selectinload(ApplicationAllowedRole.role))
-        .order_by(ExternalApplication.display_order.asc())
-    )
-    res = await db.execute(query)
-    apps = res.scalars().all()
-    
-    # Filter aplikasi: tampilkan jika role user cocok atau aplikasi bersifat publik (tidak ada restriksi role)
+    # Default-allow: aplikasi tanpa restriksi role (allowed_roles kosong)
+    # tetap ditampilkan, selain itu hanya kalau role user cocok.
+    apps = await _accessible_apps(db, current_user, default_allow=True)
+
     accessible_apps = []
     for app in apps:
-        allowed_codes = [mapping.role.code for mapping in app.allowed_roles if mapping.role]
-        if not allowed_codes or any(r in user_roles for r in allowed_codes):
-            accessible_apps.append({
-                "id": str(app.id),
-                "name": app.name,
-                "slug": app.slug,
-                "app_url": app.app_url,
-                "icon_url": app.icon_url,
-                "display_order": app.display_order
-            })
-            
+        accessible_apps.append({
+            "id": str(app.id),
+            "name": app.name,
+            "slug": app.slug,
+            "app_url": app.app_url,
+            "icon_url": app.icon_url,
+            "display_order": app.display_order
+        })
+
     return accessible_apps
 
 @portal_router.get("/apps")
@@ -163,42 +301,133 @@ async def get_my_applications(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    # Gabungkan role dari Keycloak realm_access dan groups
-    user_roles = set(current_user.get("realm_access", {}).get("roles", []))
-    user_roles.update(current_user.get("groups", []))
-    # Normalisasi: hapus prefix `/` (kalau ada) supaya pencocokan
-    # dengan role.code (yang tidak ber-prefix) tetap konsisten.
-    user_roles = {r.replace("/", "") for r in user_roles if isinstance(r, str)}
-
-    query = (
-        select(ExternalApplication)
-        .where(ExternalApplication.is_active == True)
-        .options(selectinload(ExternalApplication.allowed_roles).selectinload(ApplicationAllowedRole.role))
-        .order_by(ExternalApplication.display_order.asc())
-    )
-    res = await db.execute(query)
-    apps = res.scalars().all()
+    # Default-deny: aplikasi tanpa role yang cocok TIDAK ditampilkan,
+    # walau allowed_roles kosong. Admin harus menambahkan role ke
+    # allowed_roles agar app bisa diakses. Sebelumnya filter ini
+    # `if not allowed_codes or ...` yang memperlakukan app tanpa
+    # allowed_roles sebagai publik — itu yang menyebabkan app
+    # "tanpa akses" muncul untuk semua user.
+    apps = await _accessible_apps(db, current_user)
 
     accessible_apps = []
     for app in apps:
         allowed_codes = [mapping.role.code for mapping in app.allowed_roles if mapping.role]
-        # Default-deny: aplikasi tanpa role yang cocok TIDAK ditampilkan,
-        # walau allowed_roles kosong. Admin harus menambahkan role ke
-        # allowed_roles agar app bisa diakses. Sebelumnya filter ini
-        # `if not allowed_codes or ...` yang memperlakukan app tanpa
-        # allowed_roles sebagai publik — itu yang menyebabkan app
-        # "tanpa akses" muncul untuk semua user.
-        if any(r in user_roles for r in allowed_codes):
-            accessible_apps.append({
-                "id": str(app.id),
-                "name": app.name,
-                "slug": app.slug,
-                "app_url": app.app_url,
-                "icon_url": app.icon_url,
-                "display_order": app.display_order,
-                # Dikirim ke FE agar bisa defensive-filter kalau backend
-                # longgar; FE cocokkan dengan role user dari JWT.
-                "allowed_role_codes": allowed_codes,
-            })
+        accessible_apps.append({
+            "id": str(app.id),
+            "name": app.name,
+            "slug": app.slug,
+            "app_url": app.app_url,
+            "icon_url": app.icon_url,
+            "display_order": app.display_order,
+            # Dikirim ke FE agar bisa defensive-filter kalau backend
+            # longgar; FE cocokkan dengan role user dari JWT.
+            "allowed_role_codes": allowed_codes,
+        })
 
     return accessible_apps
+
+
+@portal_router.get("/apps/health")
+async def get_apps_health(
+    refresh: bool = False,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Status kesehatan aplikasi yang bisa diakses caller.
+
+    Query param `refresh`: kalau false, pakai cache (TTL 30 detik);
+    kalau true, probe ulang dan perbarui cache.
+    """
+    apps = await _accessible_apps(db, current_user)
+    semaphore = asyncio.Semaphore(10)
+
+    async def probe(app: ExternalApplication) -> dict:
+        app_id = str(app.id)
+        raw_url = app.health_url or app.app_url
+
+        if not app.health_enabled:
+            return {
+                "app_id": app_id,
+                "status": "unknown",
+                "latency_ms": None,
+                "http_status": None,
+                "message": "Pemeriksaan health dimatikan",
+                "target": raw_url,
+                "checked_at": int(time.time()),
+            }
+
+        if not refresh:
+            cached = health_cache.get(app_id)
+            if cached:
+                return {
+                    "app_id": app_id,
+                    "status": cached.status,
+                    "latency_ms": cached.latency_ms,
+                    "http_status": cached.http_status,
+                    "message": cached.message,
+                    "target": cached.target,
+                    "checked_at": cached.checked_at,
+                }
+
+        async with semaphore:
+            try:
+                target = parse_health_target(raw_url)
+            except ValueError as exc:
+                # URL tidak valid → status unknown, bukan error 500.
+                result = HealthResult(
+                    status="unknown",
+                    latency_ms=0,
+                    http_status=None,
+                    message=f"URL health tidak valid: {exc}",
+                    target=raw_url,
+                    checked_at=int(time.time()),
+                )
+            else:
+                try:
+                    result = await probe_health(
+                        target,
+                        app.health_path,
+                        app.health_timeout_ms or 5000,
+                    )
+                except Exception as exc:
+                    # Satu target error tidak boleh menggagalkan seluruh response.
+                    result = HealthResult(
+                        status="unknown",
+                        latency_ms=0,
+                        http_status=None,
+                        message=f"Gagal memeriksa health: {type(exc).__name__}: {exc}",
+                        target=raw_url,
+                        checked_at=int(time.time()),
+                    )
+                else:
+                    health_cache.put(app_id, result)
+
+        return {
+            "app_id": app_id,
+            "status": result.status,
+            "latency_ms": result.latency_ms,
+            "http_status": result.http_status,
+            "message": result.message,
+            "target": result.target,
+            "checked_at": result.checked_at,
+        }
+
+    gathered = await asyncio.gather(
+        *(probe(app) for app in apps), return_exceptions=True
+    )
+    results = []
+    for app, item in zip(apps, gathered):
+        if isinstance(item, BaseException):
+            results.append({
+                "app_id": str(app.id),
+                "status": "unknown",
+                "latency_ms": None,
+                "http_status": None,
+                "message": f"Gagal memeriksa health: {type(item).__name__}: {item}",
+                "target": app.health_url or app.app_url,
+                "checked_at": int(time.time()),
+            })
+        else:
+            results.append(item)
+
+    return {"checked_at": int(time.time()), "results": results}

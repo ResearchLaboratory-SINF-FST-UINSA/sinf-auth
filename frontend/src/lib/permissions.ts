@@ -48,29 +48,63 @@ export interface AuthRoles {
   all: string[]
 }
 
-export function readAuthRoles(): AuthRoles {
-  if (typeof document === "undefined") {
-    return { groups: [], realmRoles: [], all: [] }
-  }
-  const token = readCookie(AUTH_COOKIE.accessToken)
+/**
+ * Normalisasi kode role.
+ *
+ * Keycloak (dan Keycloak-compatible provider) bisa menuliskan group dengan
+ * prefix "/" (mis. "/SINF_Role_SysAdmin"). Backend juga menormalisasi dengan
+ * cara yang sama (lihat backend/app/modules/users/router.py: `r.replace("/", "")`).
+ * FE menormalisasi HANYA prefix "/" supaya kode role bisa dibandingkan
+ * langsung dengan `allowed_role_codes` dari backend.
+ */
+function normalizeRoleCode(value: string): string {
+  return value.trim().replace(/^\//, "")
+}
+
+/**
+ * Parse role dari payload JWT — fungsi MURNI (tidak menyentuh storage).
+ *
+ * Sumber role:
+ *   - `groups`             : array klaim Keycloak.
+ *   - `realm_access.roles` : array role bawaan realm (default-role dibuang).
+ *
+ * Fungsi ini dipakai oleh `readAuthRoles()` (baca dari cookie) dan oleh
+ * `useAuthRoles()` (hook reaktif) sehingga keduanya konsisten.
+ */
+export function parseRolesFromToken(token: string | null | undefined): AuthRoles {
   if (!token) return { groups: [], realmRoles: [], all: [] }
 
   const payload = decodeJwtPayload(token)
   if (!payload) return { groups: [], realmRoles: [], all: [] }
 
   const groups = Array.isArray(payload.groups)
-    ? (payload.groups as unknown[]).filter((s): s is string => typeof s === "string")
+    ? (payload.groups as unknown[])
+        .filter((s): s is string => typeof s === "string")
+        .map(normalizeRoleCode)
+        .filter((s) => s.length > 0)
     : []
 
   const rawRealm = payload.realm_access
-  const realmRoles = rawRealm && Array.isArray((rawRealm as { roles?: unknown[] }).roles)
-    ? ((rawRealm as { roles: unknown[] }).roles as unknown[]).filter(
-        (s): s is string => typeof s === "string" && !KEYCLOAK_DEFAULT_ROLES.has(s),
-      )
-    : []
+  const realmRoles =
+    rawRealm && Array.isArray((rawRealm as { roles?: unknown[] }).roles)
+      ? ((rawRealm as { roles: unknown[] }).roles as unknown[])
+          .filter(
+            (s): s is string =>
+              typeof s === "string" && !KEYCLOAK_DEFAULT_ROLES.has(s),
+          )
+          .map(normalizeRoleCode)
+          .filter((s) => s.length > 0)
+      : []
 
   const set = new Set<string>([...groups, ...realmRoles])
   return { groups, realmRoles, all: Array.from(set) }
+}
+
+export function readAuthRoles(): AuthRoles {
+  if (typeof document === "undefined") {
+    return { groups: [], realmRoles: [], all: [] }
+  }
+  return parseRolesFromToken(readCookie(AUTH_COOKIE.accessToken))
 }
 
 /** Cek apakah user punya salah satu role (cek prefix `/` opsional). */

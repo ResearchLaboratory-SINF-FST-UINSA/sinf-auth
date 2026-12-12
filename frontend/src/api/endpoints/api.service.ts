@@ -37,6 +37,7 @@ import { api, resetSessionExpiredFlag, resetExplicitLogout } from "../client"
 import { authApi } from "../authClient"
 import { BACKEND_CONFIG } from "../config"
 import { AUTH_COOKIE, readCookie, writeCookie } from "@/lib/cookies"
+import type { AppPreferences, HealthStatus } from "@/lib/appPreferences"
 import { authBroadcaster } from "@/stores/authBroadcaster"
 
 // ======================================================================
@@ -228,6 +229,103 @@ export interface RoleRequestRow {
    *  sudah dihapus dari DB. */
   reviewer_username?: string | null
   reviewer_full_name?: string | null
+}
+
+// ======================================================================
+// PORTAL — HEALTH APLIKASI & PREFERENSI USER
+// ======================================================================
+
+/**
+ * Status kesehatan satu aplikasi.
+ *
+ * Bentuk FE: camelCase tunggal. Backend mengirim snake_case
+ * (`app_id`, `latency_ms`, ...); pemetaannya dilakukan di
+ * `mapPortalAppHealth()` (layer API), jadi komponen FE hanya pernah
+ * melihat nama field camelCase.
+ */
+export interface PortalAppHealth {
+  /** Id aplikasi. */
+  appId: string
+  status: HealthStatus
+  latencyMs: number | null
+  httpStatus: number | null
+  message: string
+  target: string
+  checkedAt: number
+}
+
+/** Envelope respons `GET /api/portal/apps/health`. */
+export interface PortalHealthResponse {
+  checkedAt: number
+  results: PortalAppHealth[]
+}
+
+/** Bentuk mentah (snake_case) dari backend. */
+interface RawPortalAppHealth {
+  app_id?: string | null
+  status?: string | null
+  latency_ms?: number | null
+  http_status?: number | null
+  message?: string | null
+  target?: string | null
+  checked_at?: number | null
+}
+
+interface RawPortalHealthResponse {
+  checked_at?: number | null
+  results?: RawPortalAppHealth[] | null
+}
+
+/** Bentuk mentah (snake_case) preferensi dari backend. */
+interface RawAppPreferences {
+  categories?: unknown
+  app_categories?: unknown
+  favorites?: unknown
+  sort_mode?: unknown
+  view_mode?: unknown
+}
+
+function toHealthStatus(value: string | null | undefined): HealthStatus {
+  if (value === "up" || value === "degraded" || value === "down") return value
+  return "unknown"
+}
+
+/** Mapping raw backend (snake_case) → bentuk FE (camelCase). */
+function mapPortalAppHealth(raw: RawPortalAppHealth): PortalAppHealth {
+  const appId = raw.app_id ?? ""
+  const latencyMs = raw.latency_ms ?? null
+  const httpStatus = raw.http_status ?? null
+  const checkedAt = raw.checked_at ?? 0
+  return {
+    appId,
+    status: toHealthStatus(raw.status),
+    latencyMs,
+    httpStatus,
+    message: raw.message ?? "",
+    target: raw.target ?? "",
+    checkedAt,
+  }
+}
+
+/** Mapping raw backend (snake_case) → `AppPreferences` (camelCase). */
+function mapAppPreferences(raw: RawAppPreferences): AppPreferences {
+  const categories = Array.isArray(raw.categories)
+    ? (raw.categories as AppPreferences["categories"])
+    : []
+  const appCategories =
+    raw.app_categories && typeof raw.app_categories === "object"
+      ? (raw.app_categories as Record<string, string>)
+      : {}
+  const favorites = Array.isArray(raw.favorites)
+    ? (raw.favorites as string[])
+    : []
+  const sortMode =
+    raw.sort_mode === "name-asc" || raw.sort_mode === "favorites"
+      ? raw.sort_mode
+      : "default"
+  const viewMode = raw.view_mode === "list" ? "list" : "grid"
+
+  return { categories, appCategories, favorites, sortMode, viewMode }
 }
 
 // ======================================================================
@@ -554,8 +652,59 @@ export const apiService = {
     }>
   > {
     const { data } = await api.get(BACKEND_CONFIG.paths.portal.apps, {
-      timeout: 1500
+      // Timeout 1500ms (nilai lama) membuat aplikasi "hilang" setelah web
+      // aktif lama — request lambat dianggap gagal. 10 detik cukup untuk
+      // backend yang sedang sibuk.
+      timeout: 10000
     })
     return data
+  },
+
+  /**
+   * Status kesehatan aplikasi yang bisa diakses caller.
+   *
+   * `refresh = true` memaksa backend mem-probe ulang (bukan memakai
+   * cache 30 detik). Timeout longgar karena probe bisa lambat.
+   */
+  async getPortalAppsHealth(refresh = false): Promise<PortalHealthResponse> {
+    const { data } = await api.get<RawPortalHealthResponse>(
+      BACKEND_CONFIG.paths.portal.health,
+      {
+        params: refresh ? { refresh: true } : undefined,
+        timeout: 20000,
+      },
+    )
+    const raw = data ?? {}
+    const checkedAt = raw.checked_at ?? 0
+    return {
+      checkedAt,
+      results: (raw.results ?? []).map(mapPortalAppHealth),
+    }
+  },
+
+  /** Preferensi tampilan aplikasi milik caller. */
+  async getAppPreferences(): Promise<AppPreferences> {
+    const { data } = await api.get<RawAppPreferences>(
+      BACKEND_CONFIG.paths.users.appPreferences,
+      { timeout: 10000 },
+    )
+    return mapAppPreferences(data ?? {})
+  },
+
+  /** Simpan (partial update) preferensi tampilan aplikasi milik caller. */
+  async saveAppPreferences(payload: Partial<AppPreferences>): Promise<AppPreferences> {
+    const body = {
+      ...(payload.categories !== undefined ? { categories: payload.categories } : {}),
+      ...(payload.appCategories !== undefined ? { app_categories: payload.appCategories } : {}),
+      ...(payload.favorites !== undefined ? { favorites: payload.favorites } : {}),
+      ...(payload.sortMode !== undefined ? { sort_mode: payload.sortMode } : {}),
+      ...(payload.viewMode !== undefined ? { view_mode: payload.viewMode } : {}),
+    }
+    const { data } = await api.put<RawAppPreferences>(
+      BACKEND_CONFIG.paths.users.appPreferences,
+      body,
+      { timeout: 10000 },
+    )
+    return mapAppPreferences(data ?? {})
   },
 }
