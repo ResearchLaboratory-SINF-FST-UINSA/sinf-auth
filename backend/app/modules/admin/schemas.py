@@ -1,5 +1,7 @@
+from urllib.parse import urlsplit
 from uuid import UUID
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --- Schemas Role ---
 class RoleCreate(BaseModel):
@@ -22,7 +24,67 @@ class RoleUpdate(BaseModel):
     managed_lab: str | None = None
 
 # --- Schemas External App ---
-class AppCreate(BaseModel):
+#
+# Konfigurasi health-check per aplikasi (dipakai health monitor untuk
+# probe target aplikasi). Kolomnya sudah ada di
+# `app/modules/users/models.py::ExternalApplication`:
+#   health_enabled (bool, default true), health_url (nullable),
+#   health_path (default '/health'), health_timeout_ms (default 5000).
+
+HEALTH_TIMEOUT_MS_MAX = 120_000  # 2 menit
+
+
+class _HealthFieldsBase(BaseModel):
+    """Field + validasi health yang dipakai bersama oleh `AppCreate` dan
+    `AppUpdate`.
+
+    Validasi:
+    - `health_timeout_ms` harus > 0 dan <= 120000 (2 menit).
+    - `health_path` harus diawali `/` (kalau diisi).
+    - `health_url` (kalau diisi) harus http/https DAN punya host.
+    - `health_enabled=False` → `health_url` boleh kosong (probe dimatikan).
+    """
+
+    health_enabled: bool = True
+    health_url: str | None = Field(default=None, max_length=255)
+    health_path: str = Field(default="/health", max_length=255)
+    health_timeout_ms: int = Field(
+        default=5000, gt=0, le=HEALTH_TIMEOUT_MS_MAX
+    )
+
+    @field_validator("health_url")
+    @classmethod
+    def _check_health_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            # URL kosong = probe pakai app_url + health_path (atau dimatikan).
+            return None
+        try:
+            parsed = urlsplit(v)
+            hostname = parsed.hostname
+            parsed.port  # validasi port (raises ValueError kalau bukan angka)
+        except ValueError as exc:  # mis. port tidak valid
+            raise ValueError(f"health_url tidak valid: {exc}") from exc
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError("health_url harus memakai scheme http:// atau https://")
+        if not parsed.netloc or not hostname or not hostname.strip():
+            raise ValueError("health_url harus memuat host yang valid")
+        return v
+
+    @field_validator("health_path")
+    @classmethod
+    def _check_health_path(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v.startswith("/"):
+            raise ValueError("health_path harus diawali '/'")
+        return v
+
+
+class AppCreate(_HealthFieldsBase):
     name: str
     slug: str
     app_url: str
@@ -30,13 +92,42 @@ class AppCreate(BaseModel):
     display_order: int = 0
     is_active: bool = True
 
-class AppUpdate(BaseModel):
+
+class AppUpdate(_HealthFieldsBase):
+    """Partial update — field yang tidak dikirim tidak di-reset.
+
+    Router memakai `model_dump(exclude_unset=True)` sehingga hanya field
+    yang benar-benar dikirim yang ditulis ke DB.
+    """
+
     name: str | None = None
     slug: str | None = None
     app_url: str | None = None
     icon_url: str | None = None
     display_order: int | None = None
     is_active: bool | None = None
+    health_enabled: bool | None = None
+    health_url: str | None = Field(default=None, max_length=255)
+    health_path: str | None = Field(default=None, max_length=255)
+    health_timeout_ms: int | None = Field(
+        default=None, gt=0, le=HEALTH_TIMEOUT_MS_MAX
+    )
+
+    @model_validator(mode="after")
+    def _reject_null_required_health_fields(self):
+        """Kolom `health_enabled`, `health_path` & `health_timeout_ms` NOT NULL
+        di DB, jadi update eksplisit `null` harus ditolak (422), bukan ditulis
+        NULL (yang akan jadi IntegrityError 500)."""
+        if "health_enabled" in self.model_fields_set and self.health_enabled is None:
+            raise ValueError("health_enabled tidak boleh null")
+        if "health_path" in self.model_fields_set and self.health_path is None:
+            raise ValueError("health_path tidak boleh null")
+        if (
+            "health_timeout_ms" in self.model_fields_set
+            and self.health_timeout_ms is None
+        ):
+            raise ValueError("health_timeout_ms tidak boleh null")
+        return self
 
 # --- Schemas Role-App Mapping ---
 class AssignRolesToAppRequest(BaseModel):
