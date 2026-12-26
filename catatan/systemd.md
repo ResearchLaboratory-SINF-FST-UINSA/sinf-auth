@@ -123,5 +123,5 @@ sudo systemctl disable --now sinf-auth-backend sinf-auth-frontend
 * **Memastikan statusnya sudah mati (`inactive`):**
 ```bash
 sudo systemctl status sinf-auth-backend sinf-auth-frontend
-
+sudo systemctl start sinf-auth-backend sinf-auth-frontend
 ```
