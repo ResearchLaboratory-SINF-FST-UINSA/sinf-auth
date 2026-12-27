@@ -430,8 +430,10 @@ export function usePortalApps(options?: { enabled?: boolean }) {
 /**
  * Status kesehatan aplikasi portal.
  *
- * Query biasa (tanpa refresh) memakai cache backend (TTL 30 detik).
- * Untuk refresh manual pakai `useRefreshPortalAppsHealth()`.
+ * Status diambil dari DB (`app_health_states`), diisi background monitor
+ * backend setiap `alert.interval_minutes` menit (default 5). Query ini
+ * hanya membaca, jadi polling 30 detik aman dan ringan.
+ * Untuk memuat ulang manual pakai `useRefreshPortalAppsHealth()`.
  */
 export function usePortalAppsHealth(options?: { enabled?: boolean }) {
   return useQuery<PortalHealthResponse>({
@@ -450,6 +452,9 @@ export function usePortalAppsHealth(options?: { enabled?: boolean }) {
  * supaya request benar-benar dikirim ke backend (bukan dilayani dari
  * cache). Hasilnya kemudian ditulis ke key utama `qkPortal.health`
  * supaya UI yang memakai `usePortalAppsHealth()` ikut ter-update.
+ *
+ * Catatan: backend sudah tidak mem-probe aplikasi saat request ini
+ * masuk — status tetap dibaca dari DB.
  */
 export function useRefreshPortalAppsHealth() {
   const qc = useQueryClient()

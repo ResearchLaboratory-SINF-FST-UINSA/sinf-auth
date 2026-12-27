@@ -16,11 +16,27 @@ def _app(id="app-1", roles=(), health_enabled=True, health_url=None, app_url="ht
         app_url=app_url,
         icon_url=None,
         display_order=0,
+        version="v1.0.0",
+        short_description="deskripsi singkat",
+        full_description="deskripsi lengkap",
         health_enabled=health_enabled,
         health_url=health_url,
         health_path="/health",
         health_timeout_ms=1000,
         allowed_roles=allowed_roles,
+    )
+
+
+def _state(app_id, status="up", latency_ms=12, http_status=200, message="OK", checked_at=None):
+    """Baris `app_health_states` (dipopolasi background monitor)."""
+    return SimpleNamespace(
+        app_id=app_id,
+        status=status,
+        latency_ms=latency_ms,
+        http_status=http_status,
+        message=message,
+        target="https://example.test/health",
+        last_checked_at=checked_at if checked_at is not None else int(time.time()),
     )
 
 
@@ -36,11 +52,20 @@ class _FakeResult:
 
 
 class _FakeDb:
-    def __init__(self, rows):
-        self._rows = rows
+    """Fake `db.execute` yang mengembalikan baris berbeda per panggilan.
+
+    Urutan panggilan pada `get_apps_health`:
+      1. daftar aplikasi yang bisa diakses (role filter),
+      2. baris `app_health_states` untuk aplikasi-aplikasi itu.
+    """
+
+    def __init__(self, *row_sets):
+        self._row_sets = list(row_sets)
 
     async def execute(self, query):
-        return _FakeResult(self._rows)
+        if not self._row_sets:
+            return _FakeResult([])
+        return _FakeResult(self._row_sets.pop(0))
 
 
 @pytest.fixture(autouse=True)
@@ -90,26 +115,21 @@ async def test_accessible_apps_default_allow_includes_public_apps():
     assert [a.id for a in result] == ["public", "mine"]
 
 
-# ------------------------------------------------------------------- endpoint
+# ------------------------------------------------- endpoint /apps/health (DB)
 
 
-async def test_health_response_shape(monkeypatch):
-    async def fake_probe(target, path, timeout):
-        return HealthResult(
-            status="up",
-            latency_ms=12,
-            http_status=200,
-            message="OK",
-            target="https://example.test/health",
-            checked_at=int(time.time()),
-        )
+async def test_health_reads_status_from_db(monkeypatch):
+    """Endpoint tidak boleh probe — status diambil dari `app_health_states`."""
+
+    async def fake_probe(*args, **kwargs):
+        raise AssertionError("endpoint tidak boleh mem-probe aplikasi")
 
     monkeypatch.setattr(users_router, "probe_health", fake_probe)
+
     app = _app(id="app-1", roles=["mahasiswa"])
     out = await users_router.get_apps_health(
-        refresh=False,
         current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb([app]),
+        db=_FakeDb([app], [_state("app-1", status="up", latency_ms=12)]),
     )
     assert set(out.keys()) == {"checked_at", "results"}
     assert isinstance(out["checked_at"], int)
@@ -126,10 +146,79 @@ async def test_health_response_shape(monkeypatch):
     }
     assert item["app_id"] == "app-1"
     assert item["status"] == "up"
+    assert item["latency_ms"] == 12
     assert item["http_status"] == 200
 
 
-async def test_health_disabled_is_unknown_and_not_probed(monkeypatch):
+async def test_health_without_state_row_is_unknown():
+    app = _app(id="app-1", roles=["mahasiswa"])
+    out = await users_router.get_apps_health(
+        current_user={"groups": ["/mahasiswa"]},
+        db=_FakeDb([app], []),
+    )
+    item = out["results"][0]
+    assert item["status"] == "unknown"
+    assert item["http_status"] is None
+    assert item["checked_at"] == 0
+
+
+async def test_health_reports_degraded_state_from_db():
+    app = _app(id="app-1", roles=["mahasiswa"])
+    out = await users_router.get_apps_health(
+        current_user={"groups": ["/mahasiswa"]},
+        db=_FakeDb([app], [_state("app-1", status="degraded", http_status=500, message="HTTP 500")]),
+    )
+    item = out["results"][0]
+    assert item["status"] == "degraded"
+    assert item["message"] == "HTTP 500"
+
+
+async def test_health_empty_when_no_accessible_apps():
+    out = await users_router.get_apps_health(
+        current_user={"groups": ["/mahasiswa"]},
+        db=_FakeDb([]),
+    )
+    assert out == {"checked_at": 0, "results": []}
+
+
+async def test_health_only_returns_apps_accessible_by_role():
+    apps = [
+        _app(id="mine", roles=["mahasiswa"]),
+        _app(id="other", roles=["dosen"]),
+    ]
+    out = await users_router.get_apps_health(
+        current_user={"groups": ["/mahasiswa"]},
+        db=_FakeDb(apps, [_state("mine")]),
+    )
+    assert [i["app_id"] for i in out["results"]] == ["mine"]
+
+
+# ----------------------- probe live (DI NONAKTIFKAN, dipakai sebagai referensi)
+
+
+async def test_live_probe_response_shape(monkeypatch):
+    async def fake_probe(target, path, timeout):
+        return HealthResult(
+            status="up",
+            latency_ms=12,
+            http_status=200,
+            message="OK",
+            target="https://example.test/health",
+            checked_at=int(time.time()),
+        )
+
+    monkeypatch.setattr(users_router, "probe_health", fake_probe)
+    out = await users_router._probe_apps_health_live(
+        [_app(id="app-1", roles=["mahasiswa"])], refresh=False
+    )
+    assert set(out.keys()) == {"checked_at", "results"}
+    item = out["results"][0]
+    assert item["app_id"] == "app-1"
+    assert item["status"] == "up"
+    assert item["http_status"] == 200
+
+
+async def test_live_probe_disabled_is_unknown_and_not_probed(monkeypatch):
     called = []
 
     async def fake_probe(*args, **kwargs):
@@ -137,11 +226,8 @@ async def test_health_disabled_is_unknown_and_not_probed(monkeypatch):
         raise AssertionError("tidak boleh probe")
 
     monkeypatch.setattr(users_router, "probe_health", fake_probe)
-    app = _app(id="app-1", roles=["mahasiswa"], health_enabled=False)
-    out = await users_router.get_apps_health(
-        refresh=False,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb([app]),
+    out = await users_router._probe_apps_health_live(
+        [_app(id="app-1", roles=["mahasiswa"], health_enabled=False)], refresh=False
     )
     item = out["results"][0]
     assert item["status"] == "unknown"
@@ -150,23 +236,20 @@ async def test_health_disabled_is_unknown_and_not_probed(monkeypatch):
     assert not called
 
 
-async def test_health_invalid_url_is_unknown_not_error(monkeypatch):
+async def test_live_probe_invalid_url_is_unknown_not_error(monkeypatch):
     async def fake_probe(*args, **kwargs):
         raise AssertionError("tidak boleh probe")
 
     monkeypatch.setattr(users_router, "probe_health", fake_probe)
-    app = _app(id="app-1", roles=["mahasiswa"], health_url="ftp://bad-host")
-    out = await users_router.get_apps_health(
-        refresh=False,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb([app]),
+    out = await users_router._probe_apps_health_live(
+        [_app(id="app-1", roles=["mahasiswa"], health_url="ftp://bad-host")], refresh=False
     )
     item = out["results"][0]
     assert item["status"] == "unknown"
     assert "URL health tidak valid" in item["message"]
 
 
-async def test_health_probe_error_does_not_break_other_apps(monkeypatch):
+async def test_live_probe_error_does_not_break_other_apps(monkeypatch):
     async def fake_probe(target, path, timeout):
         if "bad" in target.host:
             raise RuntimeError("boom")
@@ -180,14 +263,12 @@ async def test_health_probe_error_does_not_break_other_apps(monkeypatch):
         )
 
     monkeypatch.setattr(users_router, "probe_health", fake_probe)
-    apps = [
-        _app(id="bad", roles=["mahasiswa"], health_url="https://bad.test/"),
-        _app(id="good", roles=["mahasiswa"], health_url="https://good.test/"),
-    ]
-    out = await users_router.get_apps_health(
+    out = await users_router._probe_apps_health_live(
+        [
+            _app(id="bad", roles=["mahasiswa"], health_url="https://bad.test/"),
+            _app(id="good", roles=["mahasiswa"], health_url="https://good.test/"),
+        ],
         refresh=False,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb(apps),
     )
     by_id = {i["app_id"]: i for i in out["results"]}
     assert by_id["bad"]["status"] == "unknown"
@@ -195,7 +276,7 @@ async def test_health_probe_error_does_not_break_other_apps(monkeypatch):
     assert by_id["good"]["status"] == "up"
 
 
-async def test_health_uses_cache_when_refresh_false(monkeypatch):
+async def test_live_probe_uses_cache_when_refresh_false(monkeypatch):
     calls = []
 
     async def fake_probe(*args, **kwargs):
@@ -214,11 +295,8 @@ async def test_health_uses_cache_when_refresh_false(monkeypatch):
             checked_at=123,
         ),
     )
-    app = _app(id="app-1", roles=["mahasiswa"])
-    out = await users_router.get_apps_health(
-        refresh=False,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb([app]),
+    out = await users_router._probe_apps_health_live(
+        [_app(id="app-1", roles=["mahasiswa"])], refresh=False
     )
     item = out["results"][0]
     assert item["status"] == "degraded"
@@ -226,7 +304,7 @@ async def test_health_uses_cache_when_refresh_false(monkeypatch):
     assert not calls
 
 
-async def test_health_refresh_bypasses_cache(monkeypatch):
+async def test_live_probe_refresh_bypasses_cache(monkeypatch):
     calls = []
 
     async def fake_probe(target, path, timeout):
@@ -252,24 +330,8 @@ async def test_health_refresh_bypasses_cache(monkeypatch):
             checked_at=123,
         ),
     )
-    app = _app(id="app-1", roles=["mahasiswa"])
-    out = await users_router.get_apps_health(
-        refresh=True,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb([app]),
+    out = await users_router._probe_apps_health_live(
+        [_app(id="app-1", roles=["mahasiswa"])], refresh=True
     )
     assert out["results"][0]["status"] == "up"
     assert calls == ["example.test"]
-
-
-async def test_health_only_returns_apps_accessible_by_role():
-    apps = [
-        _app(id="mine", roles=["mahasiswa"]),
-        _app(id="other", roles=["dosen"]),
-    ]
-    out = await users_router.get_apps_health(
-        refresh=False,
-        current_user={"groups": ["/mahasiswa"]},
-        db=_FakeDb(apps),
-    )
-    assert [i["app_id"] for i in out["results"]] == ["mine"]

@@ -16,6 +16,7 @@
 
 import { cn } from "cn"
 import { healthStatusMeta, type HealthStatus } from "@/lib/appPreferences"
+import { formatCheckedAt } from "@/lib/apps"
 
 export interface HealthBadgeProps {
   /** Status kesehatan aplikasi. */
@@ -24,6 +25,12 @@ export interface HealthBadgeProps {
   latencyMs?: number | null
   /** Pesan tambahan dari backend (opsional). */
   message?: string
+  /**
+   * Epoch detik pemeriksaan terakhir. Status diambil dari DB (isi oleh
+   * background monitor), jadi waktu ini penting untuk pengguna tahu
+   * seberapa segar datanya.
+   */
+  checkedAt?: number | null
   /** Class tambahan untuk penyesuaian tata letak. */
   className?: string
 }
@@ -32,13 +39,17 @@ export default function HealthBadge({
   status,
   latencyMs,
   message,
+  checkedAt,
   className,
 }: HealthBadgeProps) {
   const meta = healthStatusMeta(status)
+  const checkedText = formatCheckedAt(checkedAt)
 
   const tooltip = `${meta.label}${
     latencyMs != null ? ` · ${latencyMs} ms` : ""
-  }${message ? ` — ${message}` : ""}`
+  }${checkedText ? ` · diperiksa ${checkedText}` : ""}${
+    message ? ` — ${message}` : ""
+  }`
 
   return (
     <span

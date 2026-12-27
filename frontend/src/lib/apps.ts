@@ -13,9 +13,64 @@
  *     • apps dengan `display_order == 0` (atau null/undefined) dianggap
  *       "tanpa urutan" dan ditempatkan di akhir, lalu diurutkan alfabetis
  *       sebagai tie-breaker.
+ *
+ * - Fallback metadata aplikasi (versi & deskripsi) dipakai selama kolom
+ *   baru belum diisi di backend — supaya tampilan tidak kosong.
  */
 
 import type { CSSProperties } from "react"
+
+/** Fallback versi aplikasi ketika kolom `version` masih kosong. */
+export const FALLBACK_APP_VERSION = "v0.0.0"
+
+/** Fallback ringkasan singkat (tampil di bawah judul aplikasi). */
+export const FALLBACK_APP_SHORT_DESCRIPTION =
+  "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ringkasan singkat aplikasi akan tampil di sini."
+
+/** Fallback deskripsi lengkap / panduan (tampil di modal info). */
+export const FALLBACK_APP_FULL_DESCRIPTION =
+  "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur."
+
+/**
+ * Ambil metadata aplikasi dengan fallback.
+ *
+ * Nilai kosong (`null` / `undefined` / string spasi) dianggap belum diisi.
+ */
+export function resolveAppVersion(version?: string | null): string {
+  const trimmed = (version ?? "").trim()
+  return trimmed || FALLBACK_APP_VERSION
+}
+
+export function resolveAppShortDescription(
+  shortDescription?: string | null,
+): string {
+  const trimmed = (shortDescription ?? "").trim()
+  return trimmed || FALLBACK_APP_SHORT_DESCRIPTION
+}
+
+export function resolveAppFullDescription(
+  fullDescription?: string | null,
+): string {
+  const trimmed = (fullDescription ?? "").trim()
+  return trimmed || FALLBACK_APP_FULL_DESCRIPTION
+}
+
+/**
+ * Format waktu pemeriksaan terakhir jadi teks relatif ("2 menit lalu").
+ * Nilai 0 / tidak valid → `null` (caller tidak menampilkan apa pun).
+ */
+export function formatCheckedAt(epochSeconds?: number | null): string | null {
+  if (!epochSeconds || epochSeconds <= 0) return null
+  const deltaSec = Math.floor(Date.now() / 1000) - epochSeconds
+  if (deltaSec < 0) return "baru saja"
+  if (deltaSec < 60) return "baru saja"
+  const minutes = Math.floor(deltaSec / 60)
+  if (minutes < 60) return `${minutes} menit lalu`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} jam lalu`
+  const days = Math.floor(hours / 24)
+  return `${days} hari lalu`
+}
 
 /** ClassName container ikon aplikasi. Ukuran ditambah via utility class
  *  (mis. `h-14 w-14`) — lihat contoh pemakaian. */

@@ -5,7 +5,7 @@ Fokus test:
 - satu iterasi monitor: probe -> simpan status -> kirim email
 - baseline (observasi pertama) tidak kirim email tapi tetap menyimpan state
 - bookkeeping notifikasi (`notified_status`, `last_notified_at`)
-- `alert.enabled = false` -> tidak ada probe
+- `alert.enabled = false` -> email dimatikan, tapi probe + simpan state tetap jalan
 - URL invalid -> status `unknown`, bukan exception
 - satu app gagal -> app lain tetap diprobe
 - task monitor bisa di-cancel bersih saat shutdown
@@ -351,15 +351,23 @@ async def test_run_once_failed_email_does_not_update_bookkeeping(monkeypatch, se
     assert state.last_notified_at == now - 600
 
 
-async def test_run_once_disabled_does_not_probe(monkeypatch, session):
+async def test_run_once_disabled_still_probes_and_persists_state(monkeypatch, session):
+    """`alert.enabled=false` mematikan EMAIL saja — probe tetap jalan.
+
+    Status kesehatan harus tetap terisi di DB supaya portal bisa
+    menampilkan health tanpa harus menyalakan alert email.
+    """
     app = _app()
     _patch_policy(monkeypatch, enabled=False)
     _patch_targets(monkeypatch, [app])
     _patch_states(monkeypatch, {})
     _patch_recipients(monkeypatch, ["ops@x.id"])
 
-    async def fake_probe(*args, **kwargs):
-        raise AssertionError("tidak boleh probe saat alert.enabled=false")
+    probed = []
+
+    async def fake_probe(target, path, timeout):
+        probed.append(target.host)
+        return _result("up")
 
     _patch_probe(monkeypatch, fake_probe)
 
@@ -367,7 +375,9 @@ async def test_run_once_disabled_does_not_probe(monkeypatch, session):
     sent = await monitor.run_once()
 
     assert sent == 0
-    assert session.added == []
+    assert probed == ["good.test"]
+    assert len(session.added) == 1
+    assert session.added[0].status == "up"
 
 
 async def test_run_once_invalid_url_is_unknown_not_exception(monkeypatch, session):

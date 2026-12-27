@@ -19,8 +19,17 @@
 export type SortMode = "default" | "name-asc" | "favorites"
 export type ViewMode = "grid" | "list"
 
-/** Status kesehatan aplikasi (lihat backend health_service). */
-export type HealthStatus = "up" | "degraded" | "down" | "unknown"
+/**
+ * Status kesehatan aplikasi (lihat backend health_service).
+ *
+ * `maintenance` BUKAN hasil probe — status ini disetel manual oleh admin
+ * (kolom `manual_status` di `external_applications`) dan menggantikan
+ * status health check di tampilan portal.
+ */
+export type HealthStatus = "up" | "degraded" | "down" | "maintenance" | "unknown"
+
+/** Status manual yang bisa disetel admin per aplikasi. */
+export type ManualAppStatus = "maintenance" | "info" | null
 
 /** Kategori buatan user (bukan kategori bawaan backend). */
 export interface CustomCategory {
@@ -238,6 +247,8 @@ export function healthStatusMeta(status: HealthStatus): HealthStatusMeta {
       return { label: "Gangguan", dot: "bg-amber-500", text: "text-amber-600" }
     case "down":
       return { label: "Mati", dot: "bg-red-500", text: "text-red-600" }
+    case "maintenance":
+      return { label: "Maintenance", dot: "bg-blue-500", text: "text-blue-600" }
     case "unknown":
     default:
       return { label: "Belum dicek", dot: "bg-zinc-400", text: "text-muted-foreground" }

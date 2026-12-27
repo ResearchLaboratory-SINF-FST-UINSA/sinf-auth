@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
@@ -36,6 +37,13 @@ const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 const HEALTH_TIMEOUT_MS_MAX = 120000
 const DEFAULT_HEALTH_PATH = "/health"
 const DEFAULT_HEALTH_TIMEOUT_MS = 5000
+
+/** Pilihan status manual yang bisa disetel admin (lihat backend schemas.py). */
+const MANUAL_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Tanpa Status" },
+  { value: "maintenance", label: "Maintenance" },
+  { value: "info", label: "Info" },
+]
 
 /**
  * Ubah `detail` dari error Axios menjadi teks. FastAPI mengirim string untuk
@@ -69,7 +77,7 @@ export function AppFormDialog({ open, onOpenChange, editing }: AppFormDialogProp
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden">
         {/* DialogContent di-unmount saat ditutup, jadi state form ikut ter-reset. */}
         <AppFormPanel
           key={editing?.id ?? "new"}
@@ -96,6 +104,19 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
   const [slug, setSlug] = useState(editing?.slug ?? "")
   const [appUrl, setAppUrl] = useState(editing?.app_url ?? "")
   const [iconUrl, setIconUrl] = useState(editing?.icon_url ?? "")
+  const [version, setVersion] = useState(editing?.version ?? "")
+  const [shortDescription, setShortDescription] = useState(
+    editing?.short_description ?? "",
+  )
+  const [fullDescription, setFullDescription] = useState(
+    editing?.full_description ?? "",
+  )
+  const [manualStatus, setManualStatus] = useState(
+    editing?.manual_status ?? "",
+  )
+  const [statusMessage, setStatusMessage] = useState(
+    editing?.status_message ?? "",
+  )
   const [displayOrder, setDisplayOrder] = useState(editing?.display_order ?? 0)
   const [isActive, setIsActive] = useState(editing?.is_active ?? true)
   const [healthEnabled, setHealthEnabled] = useState(editing?.health_enabled ?? true)
@@ -193,6 +214,11 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
       icon_url: iconUrl.trim() || null,
       display_order: Number.isFinite(displayOrder) ? displayOrder : 0,
       is_active: isActive,
+      version: version.trim() || null,
+      short_description: shortDescription.trim() || null,
+      full_description: fullDescription.trim() || null,
+      manual_status: manualStatus || null,
+      status_message: statusMessage.trim() || null,
       // Field health tetap dikirim walau probe dimatikan, karena kolomnya
       // NOT NULL di DB (backend menolak update eksplisit `null`).
       health_enabled: healthEnabled,
@@ -225,7 +251,7 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="shrink-0">
         <DialogTitle>{isEdit ? "Edit Aplikasi" : "Tambah Aplikasi"}</DialogTitle>
         <DialogDescription>
           {isEdit
@@ -234,7 +260,12 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
         </DialogDescription>
       </DialogHeader>
 
-      <form onSubmit={onSubmit} className="space-y-4">
+      {/* Body form yang bisa di-scroll; footer (Batal/Simpan) tetap terlihat. */}
+      <form
+        id="app-form"
+        onSubmit={onSubmit}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
+      >
         <div className="flex items-center gap-3">
           <div className="h-14 w-14 rounded-lg bg-primary/10 flex items-center justify-center overflow-hidden border shrink-0">
             {iconUrl.trim() ? (
@@ -314,6 +345,87 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
             onChange={(e) => setIconUrl(e.target.value)}
           />
         </div>
+
+        <Separator />
+
+        <div className="space-y-2">
+          <Label htmlFor="a-version">Versi Aplikasi (opsional)</Label>
+          <Input
+            id="a-version"
+            type="text"
+            placeholder="v2.4.0"
+            value={version}
+            onChange={(e) => setVersion(e.target.value)}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Ditampilkan di kanan atas kartu aplikasi, setelah status health check.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="a-short-desc">Deskripsi Singkat (opsional)</Label>
+          <Input
+            id="a-short-desc"
+            type="text"
+            placeholder="Ringkasan singkat yang tampil di bawah judul aplikasi"
+            value={shortDescription}
+            onChange={(e) => setShortDescription(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="a-full-desc">Deskripsi Lengkap / Panduan (opsional)</Label>
+          <Textarea
+            id="a-full-desc"
+            rows={5}
+            placeholder="Penjelasan lengkap, panduan penggunaan, atau catatan penting aplikasi."
+            value={fullDescription}
+            onChange={(e) => setFullDescription(e.target.value)}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Ditampilkan saat pengguna menekan ikon info di kanan bawah kartu.
+          </p>
+        </div>
+
+        <Separator />
+
+        <div className="space-y-2">
+          <Label>Status Manual (opsional)</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {MANUAL_STATUS_OPTIONS.map((opt) => (
+              <Button
+                key={opt.value}
+                type="button"
+                size="sm"
+                variant={manualStatus === opt.value ? "default" : "outline"}
+                onClick={() => setManualStatus(opt.value)}
+                className="h-7"
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Dipakai di luar health check. &quot;Maintenance&quot; menggantikan
+            badge status di portal, &quot;Info&quot; hanya menambah catatan.
+          </p>
+        </div>
+
+        {manualStatus !== "" && (
+          <div className="space-y-2">
+            <Label htmlFor="a-status-message">Pesan Status</Label>
+            <Textarea
+              id="a-status-message"
+              rows={3}
+              placeholder="Contoh: Maintenance terjadwal 27 Des 2026 pukul 23:00 WIB."
+              value={statusMessage}
+              onChange={(e) => setStatusMessage(e.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Ditampilkan di bawah judul aplikasi dan di modal info.
+            </p>
+          </div>
+        )}
 
         <Separator />
 
@@ -408,30 +520,32 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
             {errMsg}
           </div>
         )}
-
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onOpenChange(false)}
-            disabled={pending}
-          >
-            Batal
-          </Button>
-          <Button type="submit" disabled={pending}>
-            {pending ? (
-              <span className="inline-flex items-center gap-2">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Menyimpan...
-              </span>
-            ) : isEdit ? (
-              "Simpan Perubahan"
-            ) : (
-              "Tambah Aplikasi"
-            )}
-          </Button>
-        </DialogFooter>
       </form>
+
+      {/* Footer di luar <form> supaya tetap terlihat saat body form di-scroll.
+          Tombol submit tetap menunjuk form lewat atribut `form`. */}
+      <DialogFooter className="shrink-0">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => onOpenChange(false)}
+          disabled={pending}
+        >
+          Batal
+        </Button>
+        <Button type="submit" form="app-form" disabled={pending}>
+          {pending ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Menyimpan...
+            </span>
+          ) : isEdit ? (
+            "Simpan Perubahan"
+          ) : (
+            "Tambah Aplikasi"
+          )}
+        </Button>
+      </DialogFooter>
     </>
   )
 }

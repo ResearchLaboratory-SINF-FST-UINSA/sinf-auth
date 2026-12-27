@@ -16,7 +16,7 @@ from app.modules.users.health_service import (
 )
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, Role, StudentProfile, EmployeeProfile, User, UserAppPreference
+from app.modules.users.models import ExternalApplication, ApplicationAllowedRole, AppHealthState, Role, StudentProfile, EmployeeProfile, User, UserAppPreference
 from app.modules.users.schemas import StudentProfileCreate, EmployeeProfileCreate, RoleResponse
 from app.modules.users.preferences import (
     AppPreferencesOut,
@@ -291,7 +291,12 @@ async def get_my_applications(
             "slug": app.slug,
             "app_url": app.app_url,
             "icon_url": app.icon_url,
-            "display_order": app.display_order
+            "display_order": app.display_order,
+            "version": app.version,
+            "short_description": app.short_description,
+            "full_description": app.full_description,
+            "manual_status": app.manual_status,
+            "status_message": app.status_message,
         })
 
     return accessible_apps
@@ -319,6 +324,13 @@ async def get_my_applications(
             "app_url": app.app_url,
             "icon_url": app.icon_url,
             "display_order": app.display_order,
+            # Metadata tampilan: versi + deskripsi singkat/lengkap.
+            "version": app.version,
+            "short_description": app.short_description,
+            "full_description": app.full_description,
+            # Status manual dari admin (maintenance/info) + pesannya.
+            "manual_status": app.manual_status,
+            "status_message": app.status_message,
             # Dikirim ke FE agar bisa defensive-filter kalau backend
             # longgar; FE cocokkan dengan role user dari JWT.
             "allowed_role_codes": allowed_codes,
@@ -329,16 +341,81 @@ async def get_my_applications(
 
 @portal_router.get("/apps/health")
 async def get_apps_health(
-    refresh: bool = False,
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Status kesehatan aplikasi yang bisa diakses caller.
+    """Status kesehatan aplikasi yang bisa diakses caller — DIBACA DARI DB.
 
-    Query param `refresh`: kalau false, pakai cache (TTL 30 detik);
-    kalau true, probe ulang dan perbarui cache.
+    Health check dijalankan di backend oleh background monitor
+    (`app.modules.users.health_monitor.HealthMonitor`) setiap
+    `alert.interval_minutes` menit (default 5 menit). Hasil probe disimpan
+    di tabel `app_health_states`, dan endpoint ini hanya membacanya.
+
+    Konsekuensi: membuka halaman portal tidak pernah memicu probe ke
+    aplikasi lain — beban network tersebar di satu worker background, bukan
+    di request user.
     """
     apps = await _accessible_apps(db, current_user)
+    if not apps:
+        return {"checked_at": 0, "results": []}
+
+    states = await db.execute(
+        select(AppHealthState).where(
+            AppHealthState.app_id.in_([app.id for app in apps])
+        )
+    )
+    by_app = {str(s.app_id): s for s in states.scalars().all()}
+
+    results: list[dict] = []
+    checked_at = 0
+    for app in apps:
+        state = by_app.get(str(app.id))
+        if state is None:
+            # Belum pernah ada probe untuk app ini (mis. baru ditambahkan,
+            # atau health_enabled-nya sempat mati).
+            results.append({
+                "app_id": str(app.id),
+                "status": "unknown",
+                "latency_ms": None,
+                "http_status": None,
+                "message": "Belum ada hasil pemeriksaan kesehatan",
+                "target": app.health_url or app.app_url,
+                "checked_at": 0,
+            })
+            continue
+
+        checked_at = max(checked_at, state.last_checked_at)
+        results.append({
+            "app_id": str(app.id),
+            "status": state.status,
+            "latency_ms": state.latency_ms,
+            "http_status": state.http_status,
+            "message": state.message or "",
+            "target": state.target or (app.health_url or app.app_url),
+            "checked_at": state.last_checked_at,
+        })
+
+    return {"checked_at": checked_at, "results": results}
+
+
+# ---------------------------------------------------------------------------
+# DI NONAKTIFKAN (2026-12-27) — probe health langsung dari dalam request.
+#
+# Endpoint `/apps/health` sekarang membaca tabel `app_health_states`, yang
+# diisi background monitor setiap `alert.interval_minutes` menit. Versi lama
+# (fungsi di bawah) mem-probe aplikasi saat request masuk + cache 30 detik,
+# sehingga setiap user yang membuka portal ikut menambah beban probe.
+#
+# Fungsi ini sengaja TIDAK dihapus dan TIDAK dipanggil — dipakai lagi kalau
+# nanti ada kebutuhan refresh on-demand (mis. tombol "Cek Ulang" khusus admin).
+# ---------------------------------------------------------------------------
+
+
+async def _probe_apps_health_live(
+    apps: list[ExternalApplication],
+    refresh: bool = False,
+) -> dict:
+    """Probe langsung ke aplikasi — hanya dipakai sebagai referensi."""
     semaphore = asyncio.Semaphore(10)
 
     async def probe(app: ExternalApplication) -> dict:

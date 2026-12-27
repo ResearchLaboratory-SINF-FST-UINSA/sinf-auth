@@ -27,6 +27,8 @@ import {
   AppWindow,
   ArrowUpDown,
   CircleAlert,
+  ExternalLink,
+  Info,
   LayoutGrid,
   List,
   RefreshCw,
@@ -46,6 +48,13 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -64,11 +73,15 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { useAuthRoles } from "@/hooks/useAuthRoles"
 import type { PortalAppHealth } from "@/api/endpoints/api.service"
+import type { HealthStatus } from "@/lib/appPreferences"
 import HealthBadge from "@/components/portal/HealthBadge"
 import {
   filterAppsByUserAccess,
   iconContainerClass,
   iconImgClass,
+  resolveAppFullDescription,
+  resolveAppShortDescription,
+  resolveAppVersion,
   sortAppsByDisplayOrder,
 } from "@/lib/apps"
 import {
@@ -96,9 +109,32 @@ interface PortalAppItem {
   app_url: string
   icon_url?: string | null
   display_order: number
-  /** Belum dikirim backend saat ini; kept untuk kompatibilitas tampilan. */
-  description?: string | null
+  /** Versi rilis aplikasi (mis. "v2.4.0"). Opsional — ada fallback. */
+  version?: string | null
+  /** Ringkasan singkat, tampil di bawah judul aplikasi. */
+  short_description?: string | null
+  /** Deskripsi lengkap / panduan, tampil di modal info. */
+  full_description?: string | null
+  /** Status manual dari admin: "maintenance" | "info" | null. */
+  manual_status?: string | null
+  /** Pesan status manual (mis. jadwal maintenance). */
+  status_message?: string | null
   allowed_role_codes?: string[] | null
+}
+
+/**
+ * Status yang ditampilkan ke user.
+ *
+ * Status manual dari admin (maintenance) mengutamakan hasil health check.
+ * `info` tidak mengubah badge — pesannya saja yang ditampilkan sebagai
+ * catatan tambahan.
+ */
+function resolveAppStatus(
+  app: PortalAppItem,
+  health?: PortalAppHealth,
+): HealthStatus {
+  if (app.manual_status === "maintenance") return "maintenance"
+  return health?.status ?? "unknown"
 }
 
 /** Penanda bahwa migrasi preferensi legacy → server sudah pernah terjadi. */
@@ -135,6 +171,8 @@ export default function AppsExplorer() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
   const [query, setQuery] = useState("")
   const [showCategoryManager, setShowCategoryManager] = useState(false)
+  /** Aplikasi yang detailnya sedang dibuka di modal info. */
+  const [detailApp, setDetailApp] = useState<PortalAppItem | null>(null)
 
   const prefs = prefsQ.data ?? DEFAULT_PREFERENCES
 
@@ -296,6 +334,16 @@ export default function AppsExplorer() {
     setCategoryFilter("all")
   }, [])
 
+  /** Buka modal deskripsi lengkap. Mencegah klik merambat ke link kartu. */
+  const handleOpenDetail = useCallback(
+    (app: PortalAppItem, e: React.MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDetailApp(app)
+    },
+    [],
+  )
+
   const showToolbar = !isError && !hasNoAppsAtAll
 
   return (
@@ -326,7 +374,7 @@ export default function AppsExplorer() {
                   className="h-7 gap-1.5 px-2 text-xs"
                   onClick={() => refreshHealth.mutate()}
                   disabled={refreshHealth.isPending}
-                  title="Periksa ulang status kesehatan aplikasi"
+                  title="Muat ulang status kesehatan dari server (diperbarui otomatis tiap 5 menit)"
                 >
                   <RefreshCw
                     className={cn(
@@ -334,7 +382,7 @@ export default function AppsExplorer() {
                       refreshHealth.isPending && "animate-spin",
                     )}
                   />
-                  Cek Ulang
+                  Segarkan
                 </Button>
               </div>
             )}
@@ -509,6 +557,7 @@ export default function AppsExplorer() {
                 customCategories={prefs.categories}
                 onToggleFavorite={handleToggleFavorite}
                 onSetCategory={handleSetCategory}
+                onOpenDetail={handleOpenDetail}
               />
             ))}
           </div>
@@ -524,6 +573,7 @@ export default function AppsExplorer() {
                 customCategories={prefs.categories}
                 onToggleFavorite={handleToggleFavorite}
                 onSetCategory={handleSetCategory}
+                onOpenDetail={handleOpenDetail}
               />
             ))}
           </div>
@@ -540,6 +590,13 @@ export default function AppsExplorer() {
           onClose={() => setShowCategoryManager(false)}
         />
       )}
+
+      {/* Modal Deskripsi Lengkap / Panduan */}
+      <AppDetailDialog
+        app={detailApp}
+        health={detailApp ? healthByApp.get(detailApp.id) : undefined}
+        onClose={() => setDetailApp(null)}
+      />
     </Card>
   )
 }
@@ -759,6 +816,32 @@ function StarButton({
   )
 }
 
+// ─── Version Chip ────────────────────────────────────────────────────────────
+
+function VersionChip({ version }: { version?: string | null }) {
+  return (
+    <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[10px] font-mono font-medium leading-none text-muted-foreground">
+      {resolveAppVersion(version)}
+    </span>
+  )
+}
+
+// ─── Info Button ─────────────────────────────────────────────────────────────
+
+function InfoButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Lihat deskripsi lengkap"
+      title="Lihat deskripsi lengkap"
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+    >
+      <Info className="h-3.5 w-3.5" />
+    </button>
+  )
+}
+
 // ─── App Card (Grid View) ─────────────────────────────────────────────────────
 
 function AppCard({
@@ -769,6 +852,7 @@ function AppCard({
   customCategories,
   onToggleFavorite,
   onSetCategory,
+  onOpenDetail,
 }: {
   app: PortalAppItem
   health?: PortalAppHealth
@@ -777,6 +861,7 @@ function AppCard({
   customCategories: CustomCategory[]
   onToggleFavorite: (id: string, e: React.MouseEvent) => void
   onSetCategory: (id: string, catId: string) => void
+  onOpenDetail: (app: PortalAppItem, e: React.MouseEvent) => void
 }) {
   const stopProp = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -789,18 +874,27 @@ function AppCard({
       target="_blank"
       rel="noopener noreferrer"
       title={`Buka ${app.name} di tab baru`}
-      className="group relative flex flex-col items-center justify-start gap-2 rounded-xl border border-border/50 p-4 pb-3 hover:border-primary/50 hover:shadow-md hover:bg-accent/20 transition-all duration-200 cursor-pointer overflow-hidden"
+      className="group relative flex flex-col rounded-xl border border-border/50 p-4 pb-3 hover:border-primary/50 hover:shadow-md hover:bg-accent/20 transition-all duration-200 cursor-pointer overflow-hidden"
     >
-      {/* Favorite star — top right */}
-      <div className="absolute top-2.5 right-2.5 z-10">
+      {/* Baris atas: favorit (kiri) + health check & versi (kanan atas) */}
+      <div className="flex items-start justify-between gap-2">
         <StarButton
           isFavorite={isFavorite}
           onClick={(e) => onToggleFavorite(app.id, e)}
         />
+        <div className="flex items-center gap-1.5">
+          <HealthBadge
+            status={resolveAppStatus(app, health)}
+            latencyMs={health?.latencyMs ?? null}
+            message={health?.message}
+            checkedAt={health?.checkedAt ?? null}
+          />
+          <VersionChip version={app.version} />
+        </div>
       </div>
 
       {/* Icon */}
-      <div className="relative mt-1">
+      <div className="relative mt-1 flex justify-center">
         {app.icon_url ? (
           <div
             className={`${iconContainerClass} h-14 w-14 rounded-lg bg-gradient-to-br from-muted/40 to-muted/20 p-2`}
@@ -814,43 +908,41 @@ function AppCard({
         )}
       </div>
 
-      {/* App name + slug */}
-      <div className="text-center w-full px-1">
+      {/* Nama aplikasi + deskripsi singkat */}
+      <div className="mt-2 text-center w-full px-1">
         <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors leading-tight line-clamp-2">
           {app.name}
         </p>
-        {app.slug && (
-          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{app.slug}</p>
+        <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed line-clamp-2">
+          {resolveAppShortDescription(app.short_description)}
+        </p>
+        {app.status_message && (
+          <p
+            className={cn(
+              "mt-1.5 inline-flex items-start gap-1 rounded-md px-1.5 py-1 text-[10px] leading-relaxed text-left",
+              app.manual_status === "maintenance"
+                ? "bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            )}
+          >
+            <CircleAlert className="mt-px h-3 w-3 shrink-0" />
+            <span className="line-clamp-2">{app.status_message}</span>
+          </p>
         )}
       </div>
 
-      {/* Hover description tooltip */}
-      {app.description && (
-        <div className="absolute inset-x-0 bottom-0 translate-y-full group-hover:translate-y-0 transition-transform duration-200 ease-out bg-popover/95 backdrop-blur-sm border-t border-border/50 px-3 py-2 z-20">
-          <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-3">
-            {app.description}
-          </p>
+      {/* Baris bawah: kategori (kiri) + ikon info (kanan bawah) */}
+      <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+        <div onClick={stopProp}>
+          <CategoryBadge
+            appId={app.id}
+            categoryId={categoryId}
+            customCategories={customCategories}
+            onSetCategory={onSetCategory}
+            onClick={stopProp}
+          />
         </div>
-      )}
-
-      {/* Status health */}
-      <div className="mt-auto pt-1">
-        <HealthBadge
-          status={health?.status ?? "unknown"}
-          latencyMs={health?.latencyMs ?? null}
-          message={health?.message}
-        />
-      </div>
-
-      {/* Category badge */}
-      <div onClick={stopProp} className="pt-1">
-        <CategoryBadge
-          appId={app.id}
-          categoryId={categoryId}
-          customCategories={customCategories}
-          onSetCategory={onSetCategory}
-          onClick={stopProp}
-        />
+        <InfoButton onClick={(e) => onOpenDetail(app, e)} />
       </div>
     </a>
   )
@@ -866,6 +958,7 @@ function AppRow({
   customCategories,
   onToggleFavorite,
   onSetCategory,
+  onOpenDetail,
 }: {
   app: PortalAppItem
   health?: PortalAppHealth
@@ -874,8 +967,8 @@ function AppRow({
   customCategories: CustomCategory[]
   onToggleFavorite: (id: string, e: React.MouseEvent) => void
   onSetCategory: (id: string, catId: string) => void
+  onOpenDetail: (app: PortalAppItem, e: React.MouseEvent) => void
 }) {
-  const [showDesc, setShowDesc] = useState(false)
   const stopProp = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -887,8 +980,6 @@ function AppRow({
       target="_blank"
       rel="noopener noreferrer"
       title={`Buka ${app.name} di tab baru`}
-      onMouseEnter={() => setShowDesc(true)}
-      onMouseLeave={() => setShowDesc(false)}
       className="flex items-center gap-4 p-4 rounded-lg border border-border/40 hover:border-primary/40 hover:bg-accent/10 transition-all duration-200 group cursor-pointer relative"
     >
       {/* Icon */}
@@ -904,7 +995,7 @@ function AppRow({
         )}
       </div>
 
-      {/* Name + description (inline on hover) */}
+      {/* Nama + deskripsi singkat */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="font-medium text-foreground group-hover:text-primary transition-colors">
@@ -920,39 +1011,162 @@ function AppRow({
             />
           </div>
         </div>
-        {app.slug && !showDesc && (
-          <p className="text-sm text-muted-foreground truncate">{app.slug}</p>
-        )}
-        {/* Description on hover */}
-        {app.description && showDesc && (
-          <p className="text-sm text-muted-foreground line-clamp-2 mt-0.5 transition-all">
-            {app.description}
+        <p className="text-sm text-muted-foreground truncate mt-0.5">
+          {resolveAppShortDescription(app.short_description)}
+        </p>
+        {app.status_message && (
+          <p
+            className={cn(
+              "mt-1 inline-flex items-start gap-1 rounded-md px-1.5 py-0.5 text-[10px] leading-relaxed",
+              app.manual_status === "maintenance"
+                ? "bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            )}
+          >
+            <CircleAlert className="mt-px h-3 w-3 shrink-0" />
+            <span className="line-clamp-1">{app.status_message}</span>
           </p>
         )}
       </div>
 
-      {/* Health badge */}
-      <div className="flex-shrink-0">
+      {/* Health badge + versi */}
+      <div className="flex-shrink-0 flex items-center gap-2">
         <HealthBadge
-          status={health?.status ?? "unknown"}
+          status={resolveAppStatus(app, health)}
           latencyMs={health?.latencyMs ?? null}
           message={health?.message}
+          checkedAt={health?.checkedAt ?? null}
         />
+        <VersionChip version={app.version} />
       </div>
 
-      {/* Star + open hint */}
-      <div className="flex items-center gap-3 flex-shrink-0">
+      {/* Info + favorit */}
+      <div className="flex items-center gap-2 flex-shrink-0">
+        <InfoButton onClick={(e) => onOpenDetail(app, e)} />
         <div onClick={stopProp}>
           <StarButton
             isFavorite={isFavorite}
             onClick={(e) => onToggleFavorite(app.id, e)}
           />
         </div>
-        <span className="text-xs text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
-          Buka →
-        </span>
       </div>
     </a>
+  )
+}
+
+// ─── Modal Detail Aplikasi ───────────────────────────────────────────────────
+
+function AppDetailDialog({
+  app,
+  health,
+  onClose,
+}: {
+  app: PortalAppItem | null
+  health?: PortalAppHealth
+  onClose: () => void
+}) {
+  return (
+    <Dialog
+      open={app !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        {app && (
+          <>
+            <DialogHeader>
+              <div className="flex items-start gap-3">
+                {app.icon_url ? (
+                  <div
+                    className={`${iconContainerClass} h-12 w-12 rounded-lg bg-gradient-to-br from-muted/40 to-muted/20 p-1.5`}
+                  >
+                    <img
+                      src={app.icon_url}
+                      alt={app.name}
+                      className={`${iconImgClass} rounded-md`}
+                    />
+                  </div>
+                ) : (
+                  <div className="h-12 w-12 rounded-lg bg-gradient-to-br from-primary/15 to-primary/5 flex items-center justify-center">
+                    <AppWindow className="h-6 w-6 text-primary/60" />
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1.5">
+                  <DialogTitle>{app.name}</DialogTitle>
+                  <DialogDescription className="flex items-center gap-2">
+                    <VersionChip version={app.version} />
+                    <HealthBadge
+                      status={resolveAppStatus(app, health)}
+                      latencyMs={health?.latencyMs ?? null}
+                      message={health?.message}
+                      checkedAt={health?.checkedAt ?? null}
+                    />
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {app.status_message && (
+              <div
+                className={cn(
+                  "flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed",
+                  app.manual_status === "maintenance"
+                    ? "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-900/70 dark:bg-blue-950/30 dark:text-blue-200"
+                    : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-200",
+                )}
+              >
+                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">
+                    {app.manual_status === "maintenance"
+                      ? "Aplikasi sedang dalam pemeliharaan"
+                      : "Informasi dari administrator"}
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-line">
+                    {app.status_message}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Deskripsi lengkap
+              </p>
+              <p className="text-sm leading-relaxed text-foreground/90 whitespace-pre-line">
+                {resolveAppFullDescription(app.full_description)}
+              </p>
+            </div>
+
+            {app.slug && (
+              <p className="text-[11px] font-mono text-muted-foreground">
+                {app.slug}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={onClose}>
+                Tutup
+              </Button>
+              <Button
+                size="sm"
+                render={
+                  <a
+                    href={app.app_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                <ExternalLink />
+                Buka Aplikasi
+              </Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }
 

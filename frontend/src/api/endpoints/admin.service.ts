@@ -63,6 +63,14 @@ export interface ExternalApplication {
   icon_url?: string | null
   display_order: number
   is_active: boolean
+  /** Metadata tampilan di portal (versi + deskripsi). Opsional. */
+  version?: string | null
+  short_description?: string | null
+  full_description?: string | null
+  /** Status manual dari admin: "maintenance" | "info" | null. */
+  manual_status?: string | null
+  /** Pesan yang ditampilkan bersama status manual. */
+  status_message?: string | null
   /** Konfigurasi probe health (lihat backend schemas.py::_HealthFieldsBase). */
   health_enabled: boolean
   health_url: string | null
@@ -82,6 +90,11 @@ export interface AppCreatePayload {
   icon_url?: string | null
   display_order?: number
   is_active?: boolean
+  version?: string | null
+  short_description?: string | null
+  full_description?: string | null
+  manual_status?: string | null
+  status_message?: string | null
   health_enabled?: boolean
   health_url?: string | null
   health_path?: string
@@ -95,6 +108,11 @@ export interface AppUpdatePayload {
   icon_url?: string | null
   display_order?: number | null
   is_active?: boolean | null
+  version?: string | null
+  short_description?: string | null
+  full_description?: string | null
+  manual_status?: string | null
+  status_message?: string | null
   health_enabled?: boolean
   health_url?: string | null
   health_path?: string

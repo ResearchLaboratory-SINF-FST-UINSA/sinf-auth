@@ -136,6 +136,16 @@ class ExternalApplication(Base):
     display_order: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # Metadata aplikasi (ditampilkan di kartu aplikasi portal)
+    version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    short_description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    full_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Status manual yang disetel admin (memtenance/info), terpisah dari
+    # hasil health check. `manual_status` = "maintenance" | "info" | NULL.
+    manual_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    status_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # Health check
     health_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     health_url: Mapped[str | None] = mapped_column(String(255), nullable=True)

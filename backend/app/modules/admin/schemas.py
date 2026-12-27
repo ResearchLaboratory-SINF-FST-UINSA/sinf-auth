@@ -33,6 +33,37 @@ class RoleUpdate(BaseModel):
 
 HEALTH_TIMEOUT_MS_MAX = 120_000  # 2 menit
 
+#: Status manual yang boleh disetel admin per aplikasi (di luar health check).
+MANUAL_STATUS_VALUES = ("maintenance", "info")
+
+
+class _ManualStatusMixin(BaseModel):
+    """Status manual + pesan yang ditampilkan ke user.
+
+    `manual_status`:
+      - `None` → pakai status hasil health check.
+      - `"maintenance"` → aplikasi sedang pemeliharaan; badge menampilkan
+        "Maintenance" dan pesan status ikut ditampilkan.
+      - `"info"` → status health tetap ditampilkan, pesan jadi catatan tambahan.
+    """
+
+    manual_status: str | None = None
+    status_message: str | None = None
+
+    @field_validator("manual_status")
+    @classmethod
+    def _check_manual_status(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip().lower()
+        if not v:
+            return None
+        if v not in MANUAL_STATUS_VALUES:
+            raise ValueError(
+                f"manual_status harus salah satu dari: {', '.join(MANUAL_STATUS_VALUES)}"
+            )
+        return v
+
 
 class _HealthFieldsBase(BaseModel):
     """Field + validasi health yang dipakai bersama oleh `AppCreate` dan
@@ -84,16 +115,20 @@ class _HealthFieldsBase(BaseModel):
         return v
 
 
-class AppCreate(_HealthFieldsBase):
+class AppCreate(_HealthFieldsBase, _ManualStatusMixin):
     name: str
     slug: str
     app_url: str
     icon_url: str | None = None
     display_order: int = 0
     is_active: bool = True
+    # Metadata tampilan di portal (opsional — FE pakai fallback kalau kosong).
+    version: str | None = Field(default=None, max_length=50)
+    short_description: str | None = Field(default=None, max_length=255)
+    full_description: str | None = None
 
 
-class AppUpdate(_HealthFieldsBase):
+class AppUpdate(_HealthFieldsBase, _ManualStatusMixin):
     """Partial update — field yang tidak dikirim tidak di-reset.
 
     Router memakai `model_dump(exclude_unset=True)` sehingga hanya field
@@ -106,6 +141,9 @@ class AppUpdate(_HealthFieldsBase):
     icon_url: str | None = None
     display_order: int | None = None
     is_active: bool | None = None
+    version: str | None = Field(default=None, max_length=50)
+    short_description: str | None = Field(default=None, max_length=255)
+    full_description: str | None = None
     health_enabled: bool | None = None
     health_url: str | None = Field(default=None, max_length=255)
     health_path: str | None = Field(default=None, max_length=255)

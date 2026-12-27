@@ -408,11 +408,14 @@ class HealthMonitor:
     # -- satu iterasi ---------------------------------------------------
 
     async def run_once(self) -> int:
-        """Probe semua aplikasi sekali. Return jumlah email terkirim."""
-        if not get_alert_enabled():
-            logger.debug("health monitor: alerting dimatikan (alert.enabled=false)")
-            return 0
+        """Probe semua aplikasi sekali. Return jumlah email terkirim.
 
+        Probe + penyimpanan status ke DB (`app_health_states`) selalu jalan,
+        apa pun status `alert.enabled`. Email alert hanya dikirim kalau
+        alert menyala (dicek di dalam `send_alert_email`). Pemisahan ini
+        supaya status kesehatan tetap terisi di DB untuk ditampilkan di
+        portal, walau admin mematikan alert email.
+        """
         async with AsyncSessionLocal() as db:
             targets = await load_health_targets(db)
             results = await asyncio.gather(

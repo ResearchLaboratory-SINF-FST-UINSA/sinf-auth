@@ -22,7 +22,10 @@
  *   POST /api/users/approve-role → { ... }
  *   POST /api/users/profile/student → { message }
  *   POST /api/users/profile/employee → { message }
- *   GET /api/portal/apps → [{ id, name, slug, app_url, icon_url, display_order }]
+ *   GET /api/portal/apps → [{ id, name, slug, app_url, icon_url, display_order,
+ *                            version, short_description, full_description }]
+ *   GET /api/portal/apps/health → { checked_at, results: [{ app_id, status,
+ *                            latency_ms, http_status, message, target, checked_at }] }
  *   GET /health → { status, database, keycloak }
  *
  * Catatan:
@@ -30,6 +33,10 @@
  *    password). Sementara FE panggil lewat alur `password/reset` OTP.
  *  - Refresh token: backend BELUM punya endpoint refresh eksplisit.
  *    Sementara dipertahankan agar siap saat backend menambahkannya.
+ *  - Health check aplikasi dijalankan background monitor di backend
+ *    (tiap `alert.interval_minutes` menit, default 5) dan disimpan di
+ *    tabel `app_health_states`. Endpoint health hanya MEMBACA DB —
+ *    membuka portal tidak memicu probe.
  */
 
 import { AxiosError } from "axios"
@@ -286,7 +293,14 @@ interface RawAppPreferences {
 }
 
 function toHealthStatus(value: string | null | undefined): HealthStatus {
-  if (value === "up" || value === "degraded" || value === "down") return value
+  if (
+    value === "up" ||
+    value === "degraded" ||
+    value === "down" ||
+    value === "maintenance"
+  ) {
+    return value
+  }
   return "unknown"
 }
 
@@ -632,6 +646,13 @@ export const apiService = {
 
   // ----- PORTAL --------------------------------------------------------
 
+  /**
+   * Daftar aplikasi yang boleh diakses user.
+   *
+   * Field metadata (versi, deskripsi singkat/lengkap) masih opsional —
+   * backend belum tentu mengirimnya untuk semua aplikasi, jadi FE memakai
+   * fallback kalau kosong.
+   */
   async getPortalApps(): Promise<
     Array<{
       id: string
@@ -640,6 +661,20 @@ export const apiService = {
       app_url: string
       icon_url?: string | null
       display_order: number
+      /** Versi rilis aplikasi, mis. "v2.4.0". */
+      version?: string | null
+      /** Ringkasan singkat — tampil di bawah judul aplikasi. */
+      short_description?: string | null
+      /** Deskripsi lengkap / panduan — tampil di modal info. */
+      full_description?: string | null
+      /**
+       * Status manual dari admin: "maintenance" | "info" | null.
+       * Kalau "maintenance", tampilan mengutamakan status ini di atas
+       * hasil health check.
+       */
+      manual_status?: string | null
+      /** Pesan status manual (mis. jadwal maintenance). */
+      status_message?: string | null
       /** Backend belum mengirim ini; FE fallback ke "Lainnya". */
       category?: string | null
       /**
@@ -663,16 +698,16 @@ export const apiService = {
   /**
    * Status kesehatan aplikasi yang bisa diakses caller.
    *
-   * `refresh = true` memaksa backend mem-probe ulang (bukan memakai
-   * cache 30 detik). Timeout longgar karena probe bisa lambat.
+   * Backend TIDAK lagi mem-probe aplikasi saat request ini masuk —
+   * probe dijalankan background monitor setiap `alert.interval_minutes`
+   * menit (default 5) dan hasilnya dibaca dari tabel `app_health_states`.
+   * Param `refresh` karena itu tidak lagi dikirim ke server; trigger-nya
+   * hanya memuat ulang data dari DB.
    */
-  async getPortalAppsHealth(refresh = false): Promise<PortalHealthResponse> {
+  async getPortalAppsHealth(_refresh = false): Promise<PortalHealthResponse> {
     const { data } = await api.get<RawPortalHealthResponse>(
       BACKEND_CONFIG.paths.portal.health,
-      {
-        params: refresh ? { refresh: true } : undefined,
-        timeout: 20000,
-      },
+      { timeout: 10000 },
     )
     const raw = data ?? {}
     const checkedAt = raw.checked_at ?? 0

@@ -48,6 +48,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { useAdminApps, useDeleteApp, useUpdateApp } from "@/api/hooks"
+import { resolveAppVersion } from "@/lib/apps"
 import { AppFormDialog } from "./components/AppFormDialog"
 import { AssignRolesDialog } from "./components/AssignRolesDialog"
 import { ConfirmDialog } from "./components/ConfirmDialog"
@@ -118,6 +119,11 @@ function toPayload(
     icon_url: app.icon_url ?? null,
     display_order: app.display_order,
     is_active: app.is_active,
+    version: app.version ?? null,
+    short_description: app.short_description ?? null,
+    full_description: app.full_description ?? null,
+    manual_status: app.manual_status ?? null,
+    status_message: app.status_message ?? null,
     health_enabled: app.health_enabled,
     health_url: app.health_url,
     health_path: app.health_path,
@@ -733,6 +739,24 @@ function StatusBadge({ active }: { active: boolean }) {
   )
 }
 
+/** Badge status manual yang disetel admin (maintenance / info). */
+function ManualStatusBadge({ app }: { app: ExternalApplication }) {
+  if (!app.manual_status) return null
+  const isMaintenance = app.manual_status === "maintenance"
+  return (
+    <Badge
+      className={
+        isMaintenance
+          ? "text-[10px] border-transparent bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+          : "text-[10px] border-transparent bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+      }
+      title={app.status_message ?? undefined}
+    >
+      {isMaintenance ? "Maintenance" : "Info"}
+    </Badge>
+  )
+}
+
 function RoleBadges({ app }: { app: ExternalApplication }) {
   const roles = app.allowed_roles ?? []
   if (roles.length === 0) {
@@ -824,6 +848,7 @@ function AppTable({
               />
             </th>
             <th className="px-3 py-2 font-medium">Aplikasi</th>
+            <th className="px-3 py-2 font-medium">Versi</th>
             <th className="px-3 py-2 font-medium">Peran yang Diizinkan</th>
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Health</th>
@@ -911,10 +936,18 @@ function AppTable({
                   </div>
                 </td>
                 <td className="px-3 py-2">
+                  <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[10px] font-mono font-medium leading-none text-muted-foreground">
+                    {resolveAppVersion(app.version)}
+                  </span>
+                </td>
+                <td className="px-3 py-2">
                   <RoleBadges app={app} />
                 </td>
                 <td className="px-3 py-2">
-                  <StatusBadge active={app.is_active} />
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge active={app.is_active} />
+                    <ManualStatusBadge app={app} />
+                  </div>
                 </td>
                 <td className="px-3 py-2">
                   {app.health_enabled !== false ? (
@@ -993,11 +1026,19 @@ function AppCard({ app, selected, onToggle, onEdit, onDelete, onAssign }: AppCar
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5">
               <p className="font-medium truncate">{app.name}</p>
+              <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[10px] font-mono font-medium leading-none text-muted-foreground">
+                {resolveAppVersion(app.version)}
+              </span>
               <StatusBadge active={app.is_active} />
             </div>
             <p className="text-[11px] text-muted-foreground font-mono truncate">
               {app.slug}
             </p>
+            {app.short_description && (
+              <p className="text-[11px] text-muted-foreground line-clamp-2 mt-0.5">
+                {app.short_description}
+              </p>
+            )}
           </div>
         </div>
 

@@ -11,9 +11,9 @@ export default function AppsPage() {
         breadcrumbs={[
           { label: appName, href: "/dashboard" },
           { label: "Dashboard", href: "/dashboard" },
-          { label: "All Apps" },
+          { label: "Semua Aplikasi" },
         ]}
-        title="All Apps"
+        title="Semua Aplikasi"
         description="Daftar lengkap aplikasi yang dapat Anda akses dengan peran aktif."
       />
 
