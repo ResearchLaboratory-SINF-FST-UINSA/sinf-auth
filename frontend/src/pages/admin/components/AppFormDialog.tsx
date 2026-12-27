@@ -104,6 +104,10 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
   const [slug, setSlug] = useState(editing?.slug ?? "")
   const [appUrl, setAppUrl] = useState(editing?.app_url ?? "")
   const [iconUrl, setIconUrl] = useState(editing?.icon_url ?? "")
+  const [host, setHost] = useState(editing?.host ?? "")
+  const [port, setPort] = useState(editing?.port ? String(editing.port) : "")
+  const [subdomain, setSubdomain] = useState(editing?.subdomain ?? "")
+  const isDeploymentApp = editing?.source === "deployment"
   const [version, setVersion] = useState(editing?.version ?? "")
   const [shortDescription, setShortDescription] = useState(
     editing?.short_description ?? "",
@@ -212,6 +216,9 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
       slug: slug.trim(),
       app_url: appUrl.trim(),
       icon_url: iconUrl.trim() || null,
+      host: host.trim() || null,
+      port: port.trim() ? Number(port.trim()) : null,
+      subdomain: subdomain.trim() || null,
       display_order: Number.isFinite(displayOrder) ? displayOrder : 0,
       is_active: isActive,
       version: version.trim() || null,
@@ -345,6 +352,59 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
             onChange={(e) => setIconUrl(e.target.value)}
           />
         </div>
+
+        <Separator />
+
+        <div className="space-y-2">
+          <Label htmlFor="a-subdomain">Subdomain (opsional)</Label>
+          <Input
+            id="a-subdomain"
+            type="text"
+            placeholder="tracer"
+            value={subdomain}
+            onChange={(e) => setSubdomain(e.target.value)}
+            disabled={isDeploymentApp}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Subdomain untuk Cloudflare Tunnel — aplikasi dibuka di
+            https://&lt;subdomain&gt;.sinflab.my.id. Mengubah subdomain akan
+            memindahkan record DNS.
+            {isDeploymentApp && " Untuk aplikasi hasil deployment, subdomain diatur dari halaman proyek."}
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="a-host">Host lokal (opsional)</Label>
+            <Input
+              id="a-host"
+              type="text"
+              placeholder="10.0.0.10 atau localhost"
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+              disabled={isDeploymentApp}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="a-port">Port lokal (opsional)</Label>
+            <Input
+              id="a-port"
+              type="number"
+              min={1}
+              max={65535}
+              placeholder="8080"
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+              disabled={isDeploymentApp}
+            />
+          </div>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Target lokal yang diteruskan tunnel ke aplikasi ini. Kosongkan bila
+          aplikasi tidak memakai tunnel.
+          {isDeploymentApp &&
+            " Untuk aplikasi hasil deployment, host dan port diambil dari target deployment."}
+        </p>
 
         <Separator />
 

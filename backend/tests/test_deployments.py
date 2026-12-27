@@ -42,7 +42,7 @@ def test_repo_name_task_team():
         year=2026,
         course_short_code="IF2301",
     )
-    assert name == "tugas-if2301-inventaris-lab-team-2026"
+    assert name == "Tugas-IF2301-Inventaris-Lab-Team-2026"
 
 
 def test_repo_name_individual_and_category_prefix():
@@ -52,7 +52,7 @@ def test_repo_name_individual_and_category_prefix():
         app_name="EduTrack",
         year=2026,
         course_short_code="IF2301",
-    ) == "penelitian-if2301-edutrack-individual-2026"
+    ) == "Penelitian-IF2301-EduTrack-Individual-2026"
 
 
 def test_repo_name_mandiri_has_no_course_code():
@@ -63,7 +63,33 @@ def test_repo_name_mandiri_has_no_course_code():
         app_name="EduTrack",
         year=2026,
         course_short_code="IF2301",
-    ) == "mandiri-edutrack-individual-2026"
+    ) == "Mandiri-EduTrack-Individual-2026"
+
+
+def test_titlecase_app_name_kapital_di_awal_kata():
+    from app.modules.deployments.naming import titlecase_app_name
+
+    assert titlecase_app_name("  Inventaris   Lab!!  ") == "Inventaris-Lab"
+    assert titlecase_app_name("edu track") == "Edu-Track"
+    assert len(titlecase_app_name("a" * 50)) == 30
+
+
+def test_resource_slug_dan_nama_turunan_lowercase():
+    """Resource turunan (stack, db, bucket) tetap huruf kecil."""
+    from app.modules.deployments.naming import resource_slug, stack_name_for
+
+    repo = "tugas-IF2301-Inventaris-Lab-team-2026"
+    assert resource_slug(repo) == "tugas-if2301-inventaris-lab-team-2026"
+    assert stack_name_for(repo) == "tugas-if2301-inventaris-lab-team-2026"
+    assert db_name_for(repo) == "db-tugas-if2301-inventaris-lab-team-2026"
+    assert bucket_name_for(repo) == "bucket-tugas-if2301-inventaris-lab-team-2026"
+
+
+def test_unique_repo_name_abaikan_huruf_besar_kecil():
+    """Nama repo GitHub case-insensitive — bentrok hanya beda huruf besar."""
+    assert unique_repo_name(
+        "tugas-IF2301-App-team-2026", {"tugas-if2301-app-team-2026"}
+    ) == "tugas-IF2301-App-team-2026-2"
 
 
 def test_slugify_app_name_limits_and_cleans():
@@ -71,6 +97,17 @@ def test_slugify_app_name_limits_and_cleans():
     long_name = "a" * 50
     assert len(slugify_app_name(long_name)) == 30
     assert not slugify_app_name(long_name).endswith("-")
+
+
+def test_repo_name_kategori_dan_skema_kapital():
+    """Kategori dan skema juga kapital di awal kata."""
+    assert build_repo_name(
+        category="praktikum",
+        scheme="kelompok",
+        app_name="Lab Komputer",
+        year=2026,
+        course_short_code="IF2301",
+    ) == "Praktikum-IF2301-Lab-Komputer-Team-2026"
 
 
 def test_unique_repo_name_appends_suffix():

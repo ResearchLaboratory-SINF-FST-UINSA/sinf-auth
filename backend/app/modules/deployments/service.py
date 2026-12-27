@@ -16,19 +16,20 @@ belum dikonfigurasi.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from pathlib import Path
 from dataclasses import dataclass
 
-from sqlalchemy import and_, select, func, or_, update
+from sqlalchemy import and_, delete, select, func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.logging import get_logger
-from app.modules.deployments import integrations, naming, provisioning, vm
+from app.modules.deployments import app_sync, integrations, naming, provisioning, vm
 from app.modules.deployments.config import (
     DELIVERY_DOCKER_FILE,
     TARGET_VM,
@@ -67,7 +68,15 @@ from app.modules.deployments.models import (
     PortAllocation,
 )
 from app.modules.users.health_service import parse_health_target, probe_health
-from app.modules.users.models import User
+from app.modules.users.models import (
+    ApplicationAllowedRole,
+    ExternalApplication,
+    User,
+)
+
+#: Batas waktu satu proses provisioning (detik). Setelah lewat, proyek
+#: dikembalikan ke antrean persetujuan.
+PROVISIONING_TIMEOUT_SECONDS = 600
 
 logger = get_logger(__name__)
 
@@ -1028,6 +1037,7 @@ class DeploymentService:
 
         for field in (
             "architecture", "build_method", "build_file", "custom_domain",
+            "icon_url",
             "demo_username", "demo_role", "demo_notes", "admin_notes",
         ):
             if field in payload:
@@ -1236,7 +1246,7 @@ class DeploymentService:
             try:
                 vm_result = await vm.deploy_to_vm(
                     config=config,
-                    stack_name=project.repo_name,
+                    stack_name=naming.stack_name_for(project.repo_name),
                     compose_content=compose,
                     env=env,
                     secrets=private_env if use_files else {},
@@ -1266,7 +1276,7 @@ class DeploymentService:
                 project, secret_keys, base_dir=config.docker_secret_dir
             )
             result = await integrations.portainer_deploy_stack(
-                stack_name=project.repo_name,
+                stack_name=naming.stack_name_for(project.repo_name),
                 compose_content=compose,
                 env=env,
                 endpoint_id=config.portainer_endpoint_id,
@@ -1284,15 +1294,20 @@ class DeploymentService:
         run.status = "success"
         run.log = result.message
         project.status = STATUS_DEPLOYED
+        project.host = app_sync.deployment_host(config)
 
         # Record Cloudflare untuk subdomain.
         if project.subdomain:
             hostname = f"{project.subdomain}.{settings.DEPLOY_SUBDOMAIN_DOMAIN}"
             cf = await integrations.cloudflare_create_record(
-                hostname=hostname, target=f"{project.repo_name}.tunnel"
+                hostname=hostname,
+                target=f"{naming.stack_name_for(project.repo_name)}.tunnel",
             )
             project.cloudflare_record_id = cf.external_id
             project.tunnel_status = "active" if cf.ok else "failed"
+
+        # Aplikasi hasil deployment ikut muncul di daftar aplikasi portal.
+        await app_sync.sync_portal_app(self.db, project, is_active=True)
 
         await self.audit(
             project.id, "deployment", "deploy", actor_id, str(project.id),
@@ -1340,7 +1355,7 @@ class DeploymentService:
                 lines.append(
                     "    file: "
                     + integrations.docker_secret_path(
-                        stack_name=project.repo_name, key=key, base_dir=base_dir
+                        stack_name=naming.stack_name_for(project.repo_name), key=key, base_dir=base_dir
                     )
                 )
         return "\n".join(lines) + "\n"
@@ -1432,7 +1447,7 @@ class DeploymentService:
         Mengembalikan daftar key yang berhasil ditulis. Secret yang env-nya
         sudah dihapus ikut dibersihkan supaya tidak ada file yatim.
         """
-        stack = project.repo_name
+        stack = naming.stack_name_for(project.repo_name)
         written: list[str] = []
         values = await self._private_env(project)
         values.update(extra or {})
@@ -1474,6 +1489,7 @@ class DeploymentService:
         project.cloudflare_record_id = None
         project.tunnel_status = "removed"
         project.status = STATUS_SUSPENDED
+        await app_sync.set_app_inactive(self.db, project)
         await self.audit(
             project.id, "project", "suspend", actor_id, str(project.id)
         )
@@ -1493,9 +1509,66 @@ class DeploymentService:
         project.tunnel_status = "removed"
         await self.release_port(project.id)
         # Berkas secret tidak boleh tertinggal setelah proyek diarsipkan.
-        await self._prune_secrets(project.repo_name, [])
+        await self._prune_secrets(naming.stack_name_for(project.repo_name), [])
         project.status = STATUS_ARCHIVED
+        await app_sync.set_app_inactive(self.db, project)
         await self.audit(project.id, "project", "archive", actor_id, str(project.id))
+
+    async def delete_project(
+        self, project: DeploymentProject, *, actor_id: uuid.UUID
+    ) -> dict:
+        """Hapus proyek deployment beserta datanya dari sistem.
+
+        Yang dihapus: baris proyek (dan seluruh relasinya: anggota,
+        pembimbing, env var, persetujuan), baris aplikasi portal, record
+        DNS Cloudflare, alokasi port, dan berkas secret.
+
+        Resource eksternal (repo GitHub, database aplikasi, bucket) TIDAK
+        dihapus —(resource itu milik tim dan bisa dipakai lagi). Hapus
+        resource eksternal dilakukan manual dari sisi GitHub/Silo.
+        """
+        if project.status in (STATUS_DEPLOYED, STATUS_DEPLOYING):
+            raise DeploymentError(
+                "Aplikasi yang sedang berjalan harus diarsipkan lebih dulu "
+                "sebelum proyek dihapus"
+            )
+
+        # Record DNS tunnel.
+        if project.cloudflare_record_id:
+            await integrations.cloudflare_delete_record(
+                record_id=project.cloudflare_record_id
+            )
+            project.cloudflare_record_id = None
+
+        # Port dilepas supaya bisa dipakai proyek lain.
+        await self.release_port(project.id)
+
+        # Berkas secret tidak boleh tertinggal.
+        if project.repo_name:
+            await self._prune_secrets(naming.stack_name_for(project.repo_name), [])
+
+        # Aplikasi di portal ikut dihapus (bukan hanya dinonaktifkan).
+        res_app = await self.db.execute(
+            select(ExternalApplication).where(
+                ExternalApplication.deployment_project_id == project.id
+            )
+        )
+        app = res_app.scalars().first()
+        if app is not None:
+            await self.db.execute(
+                delete(ApplicationAllowedRole).where(
+                    ApplicationAllowedRole.application_id == app.id
+                )
+            )
+            await self.db.delete(app)
+
+        await self.audit(
+            project.id, "project", "delete", actor_id, str(project.id),
+            {"repo_name": project.repo_name, "app_removed": app is not None},
+        )
+        await self.db.delete(project)
+        await self.db.flush()
+        return {"deleted": True, "repo_name": project.repo_name}
 
     # ---------------- Env ---------------------------------------------
 
@@ -1858,7 +1931,13 @@ async def provision_in_background(
             return
         service = DeploymentService(db)
         try:
-            await service.provision_resources(project, actor_id=actor_id)
+            # Batas waktu: satu proses yang menggantung (mis. integrasi
+            # eksternal yang tidak merespons) tidak boleh menahan proyek
+            # selamanya di status "provisioning".
+            await asyncio.wait_for(
+                service.provision_resources(project, actor_id=actor_id),
+                timeout=PROVISIONING_TIMEOUT_SECONDS,
+            )
             project.status = STATUS_REPO_READY
             await service.audit(
                 project.id,
@@ -1873,17 +1952,35 @@ async def provision_in_background(
             await db.commit()
         except Exception as exc:  # noqa: BLE001 — task latar belakang
             logger.exception("Provisioning proyek %s gagal: %s", project.id, exc)
-            await db.rollback()
+            await _reset_stuck_project(project_id, actor_id, str(exc))
+
+
+async def _reset_stuck_project(
+    project_id: uuid.UUID, actor_id: uuid.UUID | None, error: str
+) -> None:
+    """Kembalikan proyek yang gagal diprovisioning ke antrean persetujuan.
+
+    Dipakai dengan sesi DB baru: sesi lama bisa saja sudah rusak (mis.
+    gagal di tengah flush) sehingga tidak bisa dipakai untuk menulis.
+    """
+    from app.core.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        try:
             project = await db.get(DeploymentProject, project_id)
-            if project is not None:
-                # Kembalikan ke antrean persetujuan agar bisa diulang.
-                project.status = STATUS_PENDING_APPROVAL
-                await service.audit(
-                    project.id,
-                    "project",
-                    "provision_failed",
-                    actor_id,
-                    str(project.id),
-                    {"error": str(exc)},
+            if project is None:
+                return
+            project.status = STATUS_PENDING_APPROVAL
+            db.add(
+                DeploymentAuditLog(
+                    project_id=project.id,
+                    entity="project",
+                    entity_id=str(project.id),
+                    action="provision_failed",
+                    actor_id=actor_id,
+                    changes={"error": error[:500]},
                 )
-                await db.commit()
+            )
+            await db.commit()
+        except Exception:  # noqa: BLE001 — jangan sampai task ikut gagal
+            logger.exception("Gagal mengembalikan status proyek %s", project_id)

@@ -224,6 +224,10 @@ class DeploymentProject(Base):
     build_method: Mapped[str | None] = mapped_column(String(30), nullable=True)
     build_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
     subdomain: Mapped[str | None] = mapped_column(String(63), nullable=True, index=True)
+    #: Ikon aplikasi (URL) — disamakan dengan kolom ikon pada aplikasi portal.
+    icon_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: Host tempat aplikasi berjalan (dipakai untuk Cloudflare Tunnel).
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     custom_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
     host_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tunnel_status: Mapped[str] = mapped_column(
@@ -249,25 +253,32 @@ class DeploymentProject(Base):
         onupdate=lambda: int(time.time()),
     )
 
+    # `lazy="selectin"` — relasi dimuat otomatis saat proyek diambil,
+    # termasuk lewat `db.get()`. Tanpa ini, lazy load di dalam async
+    # (mis. task provisioning di latar belakang) melempar MissingGreenlet.
     members = relationship(
         "DeploymentMember",
         back_populates="project",
         cascade="all, delete-orphan",
+        lazy="selectin",
     )
     supervisors = relationship(
         "DeploymentSupervisor",
         back_populates="project",
         cascade="all, delete-orphan",
+        lazy="selectin",
     )
     services = relationship(
         "DeploymentService",
         back_populates="project",
         cascade="all, delete-orphan",
+        lazy="selectin",
     )
     env_vars = relationship(
         "DeploymentEnvVar",
         back_populates="project",
         cascade="all, delete-orphan",
+        lazy="selectin",
     )
 
 
@@ -301,7 +312,7 @@ class DeploymentMember(Base):
     project = relationship("DeploymentProject", back_populates="members")
     # `user_id` dan `added_by` sama-sama menunjuk ke `users` — join-nya
     # harus eksplisit supaya SQLAlchemy tidak ambigu.
-    user = relationship("User", foreign_keys=[user_id])
+    user = relationship("User", foreign_keys=[user_id], lazy="selectin")
 
 
 class DeploymentSupervisor(Base):
@@ -329,7 +340,7 @@ class DeploymentSupervisor(Base):
     )
 
     project = relationship("DeploymentProject", back_populates="supervisors")
-    user = relationship("User", foreign_keys=[user_id])
+    user = relationship("User", foreign_keys=[user_id], lazy="selectin")
 
 
 class DeploymentService(Base):

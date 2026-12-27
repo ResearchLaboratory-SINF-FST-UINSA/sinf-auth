@@ -11,6 +11,7 @@
 import { useRef, useState } from "react"
 import { AxiosError } from "axios"
 import {
+  AppWindow,
   Archive,
   CheckCircle2,
   CircleSlash,
@@ -18,6 +19,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Trash2,
   Upload,
 } from "lucide-react"
 
@@ -37,9 +39,11 @@ import {
   useApproveDeployment,
   useArchiveProject,
   useDeployments,
+  useDeleteProject,
   useDeployProject,
   useIntegrationStatus,
   useProvisionProjectResources,
+  useSyncDeploymentApp,
   useRejectDeployment,
   useSetAlwaysActive,
   useSuspendProject,
@@ -47,6 +51,7 @@ import {
 import { deploymentService } from "@/api/endpoints/deployment.service"
 import { formatWib, projectStatusMeta } from "@/lib/deployments"
 import DeploymentConfigCard from "./components/DeploymentConfigCard"
+import { ConfirmDialog } from "./components/ConfirmDialog"
 
 const INTEGRATION_LABELS: Record<string, string> = {
   github: "GitHub",
@@ -69,8 +74,11 @@ export default function AdminDeploymentPage() {
   const archive = useArchiveProject()
   const setAlwaysActive = useSetAlwaysActive()
   const provision = useProvisionProjectResources()
+  const syncApp = useSyncDeploymentApp()
   const approve = useApproveDeployment()
   const reject = useRejectDeployment()
+  const remove = useDeleteProject(true)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null)
   const [rejectingId, setRejectingId] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState("")
 
@@ -83,8 +91,14 @@ export default function AdminDeploymentPage() {
     ["pending_approval", "ready_to_deploy"].includes(p.status),
   )
   const deployed = (projects ?? []).filter((p) => p.status === "deployed")
+  // "provisioning" ikut ditampilkan: kalau prosesnya macet, admin bisa
+  // menjalankan ulang provisioning dari sini.
   const withResources = (projects ?? []).filter((p) =>
-    ["repo_ready", "ready_to_deploy", "deployed"].includes(p.status),
+    ["repo_ready", "ready_to_deploy", "deployed", "provisioning"].includes(p.status),
+  )
+  // Proyek yang sedang berjalan harus diarsipkan lebih dulu sebelum dihapus.
+  const deletable = (projects ?? []).filter(
+    (p) => !["deployed", "deploying"].includes(p.status),
   )
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -379,11 +393,63 @@ export default function AdminDeploymentPage() {
                 className="ml-auto"
                 size="sm"
                 variant="outline"
+                disabled={syncApp.isPending}
+                title="Sinkronkan proyek ini ke daftar aplikasi portal (Admin Configuration)"
+                onClick={() => run(() => syncApp.mutateAsync(p.id))}
+              >
+                <AppWindow className="h-3.5 w-3.5" />
+                Sinkronkan ke aplikasi
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
                 disabled={provision.isPending}
                 onClick={() => run(() => provision.mutateAsync(p.id))}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Provision ulang
+              </Button>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Hapus proyek</CardTitle>
+          <CardDescription>
+            Menghapus proyek beserta anggota, env var, dan persetujuannya.
+            Aplikasi yang sedang berjalan harus diarsipkan lebih dulu. Repo
+            GitHub, database, dan bucket tidak ikut terhapus.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {deletable.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Tidak ada proyek yang bisa dihapus.
+            </p>
+          )}
+          {deletable.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 px-3 py-2 text-sm"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-medium">{p.app_name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {p.repo_name ?? "-"} ·{" "}
+                  {projectStatusMeta(p.status)?.label ?? p.status}
+                </p>
+              </div>
+              <Button
+                className="ml-auto"
+                size="sm"
+                variant="outline"
+                disabled={remove.isPending}
+                onClick={() => setDeleting({ id: p.id, name: p.app_name })}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Hapus
               </Button>
             </div>
           ))}
@@ -431,6 +497,30 @@ export default function AdminDeploymentPage() {
           </Button>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+        title="Hapus proyek deployment"
+        description={
+          <>
+            Proyek <strong>{deleting?.name}</strong> beserta anggota, env var,
+            dan persetujuannya akan dihapus permanen. Repo GitHub, database,
+            dan bucket tetap ada. Tindakan ini tidak bisa dibatalkan.
+          </>
+        }
+        pending={remove.isPending}
+        onConfirm={() => {
+          if (!deleting) return
+          void run(async () => {
+            await remove.mutateAsync(deleting.id)
+            setDeleting(null)
+            setNotice(`Proyek "${deleting.name}" berhasil dihapus.`)
+          })
+        }}
+      />
     </div>
   )
 }

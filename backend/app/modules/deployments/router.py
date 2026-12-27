@@ -22,6 +22,8 @@ from app.modules.deployments.models import (
     DeploymentExtension,
     DeploymentProject,
     DeploymentSupervisor,
+    STATUS_DRAFT,
+    STATUS_REJECTED,
 )
 from app.modules.deployments.permissions import is_admin, is_supervisor
 from app.modules.deployments.schemas import (
@@ -224,6 +226,8 @@ async def _project_out(
         build_file=project.build_file,
         subdomain=project.subdomain,
         custom_domain=project.custom_domain,
+        icon_url=project.icon_url,
+        host=project.host,
         host_port=project.host_port,
         tunnel_status=project.tunnel_status,
         cors_origins=project.cors_origins or [],
@@ -526,6 +530,40 @@ async def update_project(
         raise _err(exc) from exc
     await db.commit()
     return await _project_out(db, project.id, service)
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_200_OK)
+async def delete_project(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Hapus proyek deployment.
+
+    Pemohon (atau ketua kelompok) hanya boleh menghapus proyek yang belum
+    diajukan atau sudah ditolak. Admin boleh menghapus proyek mana pun
+    Except yang sedang berjalan (arsipkan dulu).
+    """
+    user = await _current_user_row(db, current_user)
+    project = await _load(db, project_id)
+    admin = is_admin(current_user)
+    if not _can_manage(project, user, admin=admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hanya pemohon, ketua kelompok, atau admin yang bisa menghapus",
+        )
+    if not admin and project.status not in (STATUS_DRAFT, STATUS_REJECTED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proyek yang sudah diajukan tidak bisa dihapus — hubungi admin",
+        )
+    service = DeploymentService(db)
+    try:
+        result = await service.delete_project(project, actor_id=user.id)
+    except DeploymentError as exc:
+        raise _err(exc) from exc
+    await db.commit()
+    return result
 
 
 @router.post("/{project_id}/submit", response_model=ProjectOut)

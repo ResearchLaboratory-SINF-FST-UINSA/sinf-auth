@@ -63,6 +63,16 @@ export interface ExternalApplication {
   icon_url?: string | null
   display_order: number
   is_active: boolean
+  /** Asal aplikasi: "manual" (didaftarkan admin) atau "deployment". */
+  source?: string | null
+  /** Proyek App Deployment asal (kalau source = "deployment"). */
+  deployment_project_id?: string | null
+  /** Koneksi lokal untuk Cloudflare Tunnel. */
+  host?: string | null
+  port?: number | null
+  subdomain?: string | null
+  tunnel_status?: string | null
+  cloudflare_record_id?: string | null
   /** Metadata tampilan di portal (versi + deskripsi). Opsional. */
   version?: string | null
   short_description?: string | null
@@ -88,6 +98,9 @@ export interface AppCreatePayload {
   slug: string
   app_url: string
   icon_url?: string | null
+  host?: string | null
+  port?: number | null
+  subdomain?: string | null
   display_order?: number
   is_active?: boolean
   version?: string | null
@@ -106,6 +119,9 @@ export interface AppUpdatePayload {
   slug?: string | null
   app_url?: string | null
   icon_url?: string | null
+  host?: string | null
+  port?: number | null
+  subdomain?: string | null
   display_order?: number | null
   is_active?: boolean | null
   version?: string | null

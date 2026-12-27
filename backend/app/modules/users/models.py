@@ -146,6 +146,30 @@ class ExternalApplication(Base):
     manual_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Asal aplikasi: "manual" (didaftarkan admin) atau "deployment"
+    # (dibuat otomatis oleh modul App Deployment).
+    source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    #: Proyek App Deployment asal (kalau source = "deployment").
+    deployment_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
+    )
+
+    # Koneksi lokal untuk Cloudflare Tunnel (penting untuk app manual:
+    # tunnel meneruskan subdomain ke host:port ini).
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    subdomain: Mapped[str | None] = mapped_column(
+        String(63), nullable=True, index=True
+    )
+    tunnel_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="none", server_default=text("'none'")
+    )
+    cloudflare_record_id: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
+
     # Health check
     health_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     health_url: Mapped[str | None] = mapped_column(String(255), nullable=True)

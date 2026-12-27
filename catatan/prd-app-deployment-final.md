@@ -88,9 +88,9 @@ Format untuk semua kategori:
 
 | Kategori | Prefix | Contoh |
 |---|---|---|
-| Tugas Mata Kuliah | `tugas` | `tugas-if2301-inventaris-lab-team-2026` |
-| Penelitian | `penelitian` | `penelitian-if2301-edutrack-individual-2026` |
-| Praktikum | `praktikum` | `praktikum-if2301-simlab-team-2026` |
+| Tugas Mata Kuliah | `tugas` | `Tugas-IF2301-Inventaris-Lab-Team-2026` |
+| Penelitian | `penelitian` | `Penelitian-IF2301-EduTrack-Individual-2026` |
+| Praktikum | `praktikum` | `Praktikum-IF2301-SimLab-Team-2026` |
 | Proyek Mandiri | `mandiri` (tanpa kodemk) | `mandiri-edutrack-individual-2026` |
 
 **Aturan:**

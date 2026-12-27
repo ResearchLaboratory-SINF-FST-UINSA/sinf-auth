@@ -212,6 +212,14 @@ async def test_router_update_app_is_partial():
         health_path="/health",
         health_timeout_ms=5000,
         name="A",
+        subdomain=None,
+        host=None,
+        port=None,
+        slug="a",
+        id="app-1",
+        app_url="",
+        cloudflare_record_id=None,
+        tunnel_status="none",
     )
     db = _FakeSession(existing=existing)
     payload = AppUpdate(health_enabled=False)

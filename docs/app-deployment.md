@@ -101,6 +101,7 @@ bisa dipetakan deterministik ke kode kuliah `IF2301`.
 | POST | `/api/deployments` | Buat draft tahap 1 |
 | PUT | `/api/deployments/{id}` | Ubah tahap 1 |
 | POST | `/api/deployments/{id}/submit` | Ajukan tahap 1 |
+| DELETE | `/api/deployments/{id}` | Hapus proyek milik sendiri (hanya draft/ditolak) |
 | POST | `/api/deployments/{id}/approve` | Setujui |
 | POST | `/api/deployments/{id}/reject` | Tolak (wajib ada alasan) |
 | PUT | `/api/deployments/{id}/stage2` | Simpan tahap 2 |
@@ -130,6 +131,80 @@ bisa dipetakan deterministik ke kode kuliah `IF2301`.
 | GET | `/api/admin/deployments/config` | Konfigurasi runtime deployment (tanpa nilai secret) |
 | PUT | `/api/admin/deployments/config` | Simpan konfigurasi runtime deployment |
 | POST | `/api/admin/deployments/{id}/provision` | Buat ulang repo + database + bucket |
+| POST | `/api/admin/deployments/{id}/sync-app` | Sinkronkan proyek ke daftar aplikasi portal (Admin Configuration) |
+| DELETE | `/api/admin/deployments/{id}` | Hapus proyek (khusus admin) |
+
+## Aplikasi portal (Admin Configuration)
+
+Aplikasi hasil deployment muncul di **Admin Configuration** dengan badge
+sumber, supaya bisa dibedakan dari aplikasi yang didaftarkan manual:
+
+| Badge | Arti | Kolom `source` |
+|---|---|---|
+| 🚀 Deployment | Dibuat oleh modul App Deployment | `deployment` |
+| Manual | Didaftarkan manual oleh admin | `manual` |
+
+Kolom yang disamakan dua arah:
+
+| Kolom | Sumber nilai |
+|---|---|
+| Nama & slug | Nama aplikasi dari proyek deployment |
+| URL aplikasi | `custom_domain` → `https://<custom_domain>`; jika tidak, `https://<subdomain>.sinflab.my.id` |
+| URL ikon | `deployment_projects.icon_url` (input form tahap 2) |
+| Host lokal | `deployment_projects.host` (target VM) atau `host` yang diisi manual |
+| Port lokal | `deployment_projects.host_port` atau `port` yang diisi manual |
+| Subdomain | `deployment_projects.subdomain` — dipakai record Cloudflare Tunnel |
+| Peran yang diizinkan | Role dari `user_roles` untuk pemohon + anggota kelompok aktif |
+
+Kolom baru di tabel `external_applications`: `source`,
+`deployment_project_id`, `host`, `port`, `subdomain`, `tunnel_status`,
+`cloudflare_record_id`.
+
+Sinkronisasi otomatis terjadi saat proyek **di-deploy** (aplikasi dibuat
+aktif), **disuspend**, dan **diarsipkan** (aplikasi dinonaktifkan). Proyek
+lama bisa disinkronkan ulang lewat tombol **Sinkronkan ke aplikasi** di
+panel admin deployment atau endpoint `POST /api/admin/deployments/{id}/sync-app`.
+
+### Tunnel untuk aplikasi manual
+
+Aplikasi manual bisa diisi **host lokal**, **port lokal**, dan **subdomain**
+pada form Edit. Endpoint `PUT /api/admin/apps/{id}` memindahkan record DNS
+saat subdomain berubah (hapus record lama → buat record CNAME baru ke
+`slug.tunnel`) dan menurunkan `health_url` dari `host:port` bila kosong.
+Endpoint `POST /api/admin/apps/{id}/tunnel` menyegarkan record DNS.
+
+## Menghapus proyek
+
+| Pelaku | Boleh menghapus | Keterangan |
+|---|---|---|
+| Admin | Semua proyek kecuali yang sedang berjalan (`deployed`/`deploying`) | Aplikasi aktif harus diarsipkan lebih dulu |
+| Pemohon / ketua kelompok | Hanya proyek `draft` atau `rejected` | Pengajuan yang sudah masuk perlu diarsipkan atau ditolak admin |
+
+Yang ikut terhapus: baris proyek beserta anggota, pembimbing, env var,
+persetujuan, audit, dan baris aplikasinya di portal (`external_applications`).
+Selain itu record DNS Cloudflare dihapus, alokasi port dilepas, dan berkas
+secret dibersihkan.
+
+**Tidak dihapus:** repo GitHub, database aplikasi, dan bucket — resource itu
+dipakai tim dan masih bisa dipakai lagi.
+
+## Penamaan repo
+
+Format nama repo: `[kategori]-[kodemk]-[nama_aplikasi]-[skema]-[tahun]`
+
+Setiap bagian memakai kapital di awal kata:
+
+- Kategori: `Tugas`, `Penelitian`, `Praktikum`, `Mandiri`
+- Kode MK: `IF2301`
+- Nama aplikasi: `Inventaris Lab` → `Inventaris-Lab`
+- Skema: `Team` (kelompok) atau `Individual`
+
+Contoh: `Tugas-IF2301-Inventaris-Lab-Team-2026`
+
+Resource turunanannya (stack Docker/Portainer, database, bucket, user S3,
+label tunnel) memakai bentuk huruf kecil dari nama repo
+(`tugas-if2301-inventaris-lab-team-2026`) karena aturan platformnya
+meny huruf kecil.
 
 ## Penyelesaian anggota & dosen pembimbing
 
@@ -463,6 +538,8 @@ Menu sidebar: **App Deployment** (menu utama) dan **App Deployment**
 | Target pengguna | Multi-select dengan 17 role SINF + nilai custom |
 | Estimasi pengguna aktif | Radio button + slider yang saling sinkron |
 | Role akun demo | Combobox 17 role SINF (`useRoles()`) + nilai custom, disimpan di `demo_role` |
+| URL ikon | Input URL — kolomnya sama dengan ikon aplikasi portal |
+| Hapus proyek | Tombol **Hapus** di detail proyek (admin, atau pemohon saat proyek masih draft/ditolak) dan kartu **Hapus proyek** di panel admin — dengan dialog konfirmasi |
 | Environment variables | Toggle **Mode developer**: isi file `.env` mentah (baris `KEY=VALUE`, bagian private setelah penanda `# --- PRIVATE ---`), disinkronkan dua arah dengan daftar env terkelola/private |
 
 Dropdown (combobox & multi-select) dirender lewat portal ke `document.body`

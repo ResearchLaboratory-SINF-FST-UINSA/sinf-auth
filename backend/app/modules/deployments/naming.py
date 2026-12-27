@@ -4,7 +4,7 @@ PRD bagian 6 (Penamaan Repo) menetapkan format:
 
     [kategori]-[kodemk]-[nama_aplikasi]-[team|individual]-[tahun]
 
-contoh: `tugas-if2301-inventaris-lab-team-2026`
+contoh: `Tugas-IF2301-Inventaris-Lab-Team-2026`
 
 Turunan lain mengikuti pola yang sama:
 - Database  : `db-[namarepo]`
@@ -28,18 +28,20 @@ from app.modules.deployments.models import (
     SCHEME_KELOMPOK,
 )
 
-#: Prefix kategori sesuai PRD bagian 6.
+#: Prefix kategori sesuai PRD bagian 6 — kapital di awal kata.
 CATEGORY_PREFIX: dict[str, str] = {
-    CATEGORY_TUGAS: "tugas",
-    CATEGORY_PENELITIAN: "penelitian",
-    CATEGORY_PRAKTIKUM: "praktikum",
-    CATEGORY_MANDIRI: "mandiri",
+    CATEGORY_TUGAS: "Tugas",
+    CATEGORY_PENELITIAN: "Penelitian",
+    CATEGORY_PRAKTIKUM: "Praktikum",
+    CATEGORY_MANDIRI: "Mandiri",
 }
 
 #: Panjang maksimum slug nama aplikasi pada nama repo.
 APP_SLUG_MAX = 30
 
 _NON_SLUG_CHARS = re.compile(r"[^a-z0-9]+")
+#: Kode MK boleh huruf besar, jadi karakter non-alphanumeric saja yang dibuang.
+_NON_CODE_CHARS = re.compile(r"[^A-Za-z0-9]+")
 
 
 def slugify_app_name(name: str, max_length: int = APP_SLUG_MAX) -> str:
@@ -54,9 +56,39 @@ def slugify_app_name(name: str, max_length: int = APP_SLUG_MAX) -> str:
     return slug
 
 
+def titlecase_app_name(name: str, max_length: int = APP_SLUG_MAX) -> str:
+    """Slug nama aplikasi dengan kapital di awal setiap kata.
+
+    `Inventaris Lab` → `Inventaris-Lab`. Panjang tetap dibatasi 30
+    karakter seperti slug biasa.
+    """
+    words = [w for w in _NON_CODE_CHARS.split((name or "").strip()) if w]
+    titled = "-".join(w[:1].upper() + w[1:] for w in words)
+    if len(titled) > max_length:
+        titled = titled[:max_length].rstrip("-")
+    return titled
+
+
+def resource_slug(repo_name: str) -> str:
+    """Bentuk lowercase-safe dari nama repo.
+
+    Nama repo sendiri memakai kapital (mis. `tugas-IF2301-Inventaris-Lab-
+    team-2026`), tapi resource turunanannya — stack Docker/Portainer,
+    database, bucket, user S3, dan label tunnel — hanya boleh huruf
+    kecil, jadi selalu memakai bentuk ini.
+    """
+    slug = _NON_SLUG_CHARS.sub("-", (repo_name or "").strip().lower()).strip("-")
+    return slug
+
+
+def stack_name_for(repo_name: str) -> str:
+    """Nama stack Docker/Portainer untuk sebuah repo (lowercase)."""
+    return resource_slug(repo_name)
+
+
 def scheme_suffix(scheme: str) -> str:
-    """`kelompok` → `team`, `individual` → `individual`."""
-    return "team" if scheme == SCHEME_KELOMPOK else "individual"
+    """`kelompok` → `Team`, `individual` → `Individual`."""
+    return "Team" if scheme == SCHEME_KELOMPOK else "Individual"
 
 
 def build_repo_name(
@@ -74,8 +106,10 @@ def build_repo_name(
     prefix = CATEGORY_PREFIX.get(category, category)
     parts: list[str] = [prefix]
     if category != CATEGORY_MANDIRI and course_short_code:
-        parts.append(_NON_SLUG_CHARS.sub("-", course_short_code.lower()).strip("-"))
-    parts.append(slugify_app_name(app_name))
+        parts.append(
+            _NON_CODE_CHARS.sub("-", course_short_code.strip()).strip("-").upper()
+        )
+    parts.append(titlecase_app_name(app_name))
     parts.append(scheme_suffix(scheme))
     parts.append(str(year))
     return "-".join(p for p in parts if p)
@@ -86,30 +120,34 @@ def unique_repo_name(base: str, taken: set[str]) -> str:
 
     `taken` berisi nama repo yang sudah ada (kecuali milik proyek ini,
     supaya pengedit tidak memicu bentrok dengan dirinya sendiri).
+
+    Perbandingan tidak membedakan huruf besar-kecil karena nama repo di
+    GitHub bersifat case-insensitive.
     """
-    if base not in taken:
+    taken_lower = {t.lower() for t in taken}
+    if base.lower() not in taken_lower:
         return base
     for n in range(2, 100):
         candidate = f"{base}-{n}"
-        if candidate not in taken:
+        if candidate.lower() not in taken_lower:
             return candidate
     return f"{base}-{int(time.time())}"
 
 
 def db_name_for(repo_name: str) -> str:
-    return f"db-{repo_name}"
+    return f"db-{resource_slug(repo_name)}"
 
 
 def db_user_for(repo_name: str) -> str:
-    return f"db-{repo_name}"
+    return f"db-{resource_slug(repo_name)}"
 
 
 def bucket_name_for(repo_name: str) -> str:
-    return f"bucket-{repo_name}"
+    return f"bucket-{resource_slug(repo_name)}"
 
 
 def s3_user_for(repo_name: str) -> str:
-    return f"s3-{repo_name}"
+    return f"s3-{resource_slug(repo_name)}"
 
 
 def normalize_usernames(usernames: Iterable[str]) -> list[str]:

@@ -140,6 +140,7 @@ export function Stage2Form({
       : [defaultService("backend")],
   )
   const [subdomain, setSubdomain] = useState<string>(project?.subdomain ?? "")
+  const [iconUrl, setIconUrl] = useState<string>(project?.icon_url ?? "")
   const [customDomain, setCustomDomain] = useState<string>(
     project?.custom_domain ?? "",
   )
@@ -193,6 +194,7 @@ export function Stage2Form({
     build_file: buildFile.trim() || null,
     subdomain: subdomain.trim(),
     custom_domain: customDomain.trim() || null,
+    icon_url: iconUrl.trim() || null,
     cors_origins: corsOrigins.map((o) => o.trim()).filter(Boolean),
     services,
     env_private: envPrivate.filter((e) => e.key.trim()),
@@ -430,6 +432,21 @@ export function Stage2Form({
               <code>
                 https://{subdomain || "subdomain"}.sinflab.my.id
               </code>
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="s2-icon">URL Ikon (opsional)</Label>
+            <Input
+              id="s2-icon"
+              type="url"
+              value={iconUrl}
+              onChange={(e) => setIconUrl(e.target.value)}
+              placeholder="https://...ikon.png"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Ikon yang dipakai di daftar aplikasi portal — kolomnya sama
+              dengan aplikasi yang didaftarkan manual oleh admin.
             </p>
           </div>
 

@@ -225,6 +225,8 @@ export interface DeploymentProject {
   build_file?: string | null
   subdomain?: string | null
   custom_domain?: string | null
+  icon_url?: string | null
+  host?: string | null
   host_port?: number | null
   tunnel_status: string
   cors_origins: string[]
@@ -364,6 +366,7 @@ export interface Stage2Payload {
   build_file?: string | null
   subdomain?: string | null
   custom_domain?: string | null
+  icon_url?: string | null
   cors_origins: string[]
   services: ServiceInput[]
   env_private: EnvInput[]
@@ -609,6 +612,22 @@ export const deploymentService = {
     return data
   },
 
+  /** Hapus proyek (admin). Resource eksternal tidak ikut terhapus. */
+  async remove(id: string): Promise<{ deleted: boolean; repo_name?: string | null }> {
+    const { data } = await api.delete<{ deleted: boolean; repo_name?: string | null }>(
+      BACKEND_CONFIG.paths.deployments.adminDelete(id),
+    )
+    return data
+  },
+
+  /** Hapus proyek milik sendiri (hanya draft/ditolak). */
+  async removeOwn(id: string): Promise<{ deleted: boolean; repo_name?: string | null }> {
+    const { data } = await api.delete<{ deleted: boolean; repo_name?: string | null }>(
+      BACKEND_CONFIG.paths.deployments.detail(id),
+    )
+    return data
+  },
+
   async archive(id: string): Promise<DeploymentProject> {
     const { data } = await api.post<DeploymentProject>(
       BACKEND_CONFIG.paths.deployments.adminArchive(id),
@@ -639,6 +658,13 @@ export const deploymentService = {
     }>(BACKEND_CONFIG.paths.deployments.adminCourseCodesImport, form, {
       headers: { "Content-Type": "multipart/form-data" },
     })
+    return data
+  },
+
+  async syncApp(id: string): Promise<{ ok: boolean; app_slug: string | null }> {
+    const { data } = await api.post<{ ok: boolean; app_slug: string | null }>(
+      BACKEND_CONFIG.paths.deployments.adminSyncApp(id),
+    )
     return data
   },
 

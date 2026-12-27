@@ -133,6 +133,7 @@ export const BACKEND_CONFIG = {
       adminDeploy: (id: string) => `/admin/deployments/${id}/deploy`,
       adminSuspend: (id: string) => `/admin/deployments/${id}/suspend`,
       adminArchive: (id: string) => `/admin/deployments/${id}/archive`,
+      adminDelete: (id: string) => `/admin/deployments/${id}`,
       adminAlwaysActive: (id: string) =>
         `/admin/deployments/${id}/always-active`,
       adminIntegrations: "/admin/deployments/integrations",
@@ -140,6 +141,7 @@ export const BACKEND_CONFIG = {
       adminCourseCodesImport: "/admin/deployments/course-codes/import",
       adminConfig: "/admin/deployments/config",
       adminProvision: (id: string) => `/admin/deployments/${id}/provision`,
+      adminSyncApp: (id: string) => `/admin/deployments/${id}/sync-app`,
     },
   },
 } as const

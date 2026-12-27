@@ -22,11 +22,13 @@ import {
   FolderGit2,
   Loader2,
   Pencil,
+  Trash2,
   Users,
 } from "lucide-react"
 
 import { PageHeader } from "@/components/PageHeader"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/pages/admin/components/ConfirmDialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -50,6 +52,7 @@ import {
   useDeploymentEnvVersions,
   useDeploymentExtensions,
   useDeploymentHealth,
+  useDeleteProject,
   useRejectDeployment,
   useRequestExtension,
 } from "@/api/hooks"
@@ -84,10 +87,12 @@ export default function AppDeploymentDetailPage() {
   const approve = useApproveDeployment()
   const reject = useRejectDeployment()
   const requestExtension = useRequestExtension()
+  const remove = useDeleteProject(isSysAdmin(roles))
 
   const [error, setError] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState("")
   const [showReject, setShowReject] = useState(false)
+  const [showDelete, setShowDelete] = useState(false)
   const [extensionDays, setExtensionDays] = useState(7)
   const [extensionReason, setExtensionReason] = useState("")
 
@@ -145,6 +150,12 @@ export default function AppDeploymentDetailPage() {
       : project.status === "ready_to_deploy"
         ? isAdmin
         : false
+
+  // Proyek bisa dihapus oleh admin, atau oleh pemohon selama belum
+  // diajukan (draft) atau sudah ditolak.
+  const canDelete = !["deployed", "deploying"].includes(project.status)
+    ? isAdmin || (isRequester && ["draft", "rejected"].includes(project.status))
+    : false
 
   const handleApprove = async () => {
     setError(null)
@@ -211,8 +222,43 @@ export default function AppDeploymentDetailPage() {
                 </Button>
               </>
             )}
+            {canDelete && (
+              <Button
+                variant="outline"
+                className="text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                onClick={() => setShowDelete(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Hapus
+              </Button>
+            )}
           </div>
         }
+      />
+
+      <ConfirmDialog
+        open={showDelete}
+        onOpenChange={setShowDelete}
+        title="Hapus proyek deployment"
+        description={
+          <>
+            Proyek <strong>{project.app_name}</strong> beserta anggota, env
+            var, dan persetujuannya akan dihapus permanen. Repo GitHub,
+            database, dan bucket tetap ada. Tindakan ini tidak bisa dibatalkan.
+          </>
+        }
+        pending={remove.isPending}
+        onConfirm={() => {
+          void (async () => {
+            setError(null)
+            try {
+              await remove.mutateAsync(project.id)
+              navigate("/forms/app-deployment")
+            } catch (err) {
+              setError(errorMessage(err))
+            }
+          })()
+        }}
       />
 
       {error && (

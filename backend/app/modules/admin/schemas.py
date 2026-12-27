@@ -120,6 +120,10 @@ class AppCreate(_HealthFieldsBase, _ManualStatusMixin):
     slug: str
     app_url: str
     icon_url: str | None = None
+    # Koneksi lokal + subdomain untuk Cloudflare Tunnel.
+    host: str | None = Field(default=None, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    subdomain: str | None = Field(default=None, max_length=63)
     display_order: int = 0
     is_active: bool = True
     # Metadata tampilan di portal (opsional — FE pakai fallback kalau kosong).
@@ -139,6 +143,9 @@ class AppUpdate(_HealthFieldsBase, _ManualStatusMixin):
     slug: str | None = None
     app_url: str | None = None
     icon_url: str | None = None
+    host: str | None = Field(default=None, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    subdomain: str | None = Field(default=None, max_length=63)
     display_order: int | None = None
     is_active: bool | None = None
     version: str | None = Field(default=None, max_length=50)

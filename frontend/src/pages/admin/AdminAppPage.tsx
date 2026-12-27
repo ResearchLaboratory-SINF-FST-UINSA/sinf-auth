@@ -31,6 +31,7 @@ import {
   Plus,
   Power,
   PowerOff,
+  Rocket,
   Search,
   ShieldCheck,
   Trash2,
@@ -117,6 +118,9 @@ function toPayload(
     slug: app.slug,
     app_url: app.app_url,
     icon_url: app.icon_url ?? null,
+    host: app.host ?? null,
+    port: app.port ?? null,
+    subdomain: app.subdomain ?? null,
     display_order: app.display_order,
     is_active: app.is_active,
     version: app.version ?? null,
@@ -724,6 +728,62 @@ function AppIcon({ app, size }: { app: ExternalApplication; size: "sm" | "md" })
   )
 }
 
+/** Badge asal aplikasi: hasil App Deployment atau daftar manual. */
+function SourceBadge({ app }: { app: ExternalApplication }) {
+  const isDeployment = app.source === "deployment"
+  return isDeployment ? (
+    <Badge
+      className="gap-1 text-[10px] border-transparent bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+      title="Aplikasi dibuat oleh modul App Deployment"
+    >
+      <Rocket className="h-3 w-3" />
+      Deployment
+    </Badge>
+  ) : (
+    <Badge
+      variant="secondary"
+      className="text-[10px] border-transparent"
+      title="Aplikasi didaftarkan manual oleh admin"
+    >
+      Manual
+    </Badge>
+  )
+}
+
+/** Endpoint aplikasi: URL publik, target lokal, dan status tunnel. */
+function EndpointCell({ app }: { app: ExternalApplication }) {
+  const target =
+    app.host && app.port ? `${app.host}:${app.port}` : app.host ?? null
+  return (
+    <div className="min-w-0 text-[11px] leading-tight">
+      {target && (
+        <p className="truncate font-mono text-muted-foreground" title={target}>
+          {target}
+        </p>
+      )}
+      {app.subdomain && (
+        <p className="truncate text-muted-foreground" title={app.subdomain}>
+          {app.subdomain}
+          {app.tunnel_status && app.tunnel_status !== "none" ? (
+            <span
+              className={
+                app.tunnel_status === "active"
+                  ? "ml-1 text-emerald-600 dark:text-emerald-400"
+                  : "ml-1 text-amber-600 dark:text-amber-400"
+              }
+            >
+              ({app.tunnel_status})
+            </span>
+          ) : null}
+        </p>
+      )}
+      {!target && !app.subdomain && (
+        <p className="text-muted-foreground">-</p>
+      )}
+    </div>
+  )
+}
+
 function StatusBadge({ active }: { active: boolean }) {
   return active ? (
     <Badge
@@ -848,6 +908,8 @@ function AppTable({
               />
             </th>
             <th className="px-3 py-2 font-medium">Aplikasi</th>
+            <th className="px-3 py-2 font-medium">Sumber</th>
+            <th className="px-3 py-2 font-medium">Endpoint / Tunnel</th>
             <th className="px-3 py-2 font-medium">Versi</th>
             <th className="px-3 py-2 font-medium">Peran yang Diizinkan</th>
             <th className="px-3 py-2 font-medium">Status</th>
@@ -934,6 +996,12 @@ function AppTable({
                       </a>
                     </div>
                   </div>
+                </td>
+                <td className="px-3 py-2">
+                  <SourceBadge app={app} />
+                </td>
+                <td className="px-3 py-2">
+                  <EndpointCell app={app} />
                 </td>
                 <td className="px-3 py-2">
                   <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[10px] font-mono font-medium leading-none text-muted-foreground">
@@ -1024,12 +1092,13 @@ function AppCard({ app, selected, onToggle, onEdit, onDelete, onAssign }: AppCar
           <Checkbox label={`Pilih ${app.name}`} checked={selected} onChange={onToggle} />
           <AppIcon app={app} size="md" />
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <p className="font-medium truncate">{app.name}</p>
               <span className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[10px] font-mono font-medium leading-none text-muted-foreground">
                 {resolveAppVersion(app.version)}
               </span>
               <StatusBadge active={app.is_active} />
+              <SourceBadge app={app} />
             </div>
             <p className="text-[11px] text-muted-foreground font-mono truncate">
               {app.slug}
@@ -1051,6 +1120,8 @@ function AppCard({ app, selected, onToggle, onEdit, onDelete, onAssign }: AppCar
           <ExternalLink className="h-3 w-3 shrink-0" />
           <span className="truncate">{app.app_url}</span>
         </a>
+
+        <EndpointCell app={app} />
 
         <div className="rounded-md border bg-muted/20 px-2.5 py-2 space-y-1.5">
           <div className="flex items-center justify-between">

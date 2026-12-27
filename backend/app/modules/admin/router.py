@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependencies import get_db
 from app.common.permissions import require_permission
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.modules.users.models import Role, ExternalApplication, ApplicationAllowedRole
 from app.modules.admin.models import SETTING_TYPES, Setting
@@ -94,12 +95,60 @@ async def create_app(payload: AppCreate, db: AsyncSession = Depends(get_db)):
     exists = await db.execute(select(ExternalApplication).where(ExternalApplication.slug == payload.slug))
     if exists.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Slug aplikasi sudah terdaftar")
-    
-    app = ExternalApplication(**payload.model_dump())
+    if payload.subdomain:
+        taken = await db.execute(
+            select(ExternalApplication).where(ExternalApplication.subdomain == payload.subdomain)
+        )
+        if taken.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Subdomain sudah dipakai aplikasi lain")
+
+    data = payload.model_dump()
+    app = ExternalApplication(**data, source="manual")
     db.add(app)
     await db.commit()
     await db.refresh(app)
     return app
+
+
+async def _move_tunnel_record(
+    app: ExternalApplication, old_subdomain: str | None, new_subdomain: str | None
+) -> None:
+    """Pindahkan record DNS tunnel saat subdomain aplikasi berubah."""
+    from app.modules.deployments import integrations
+
+    if old_subdomain and app.cloudflare_record_id:
+        await integrations.cloudflare_delete_record(record_id=app.cloudflare_record_id)
+        app.cloudflare_record_id = None
+        app.tunnel_status = "removed"
+    if not new_subdomain:
+        return
+    hostname = f"{new_subdomain}.{settings.DEPLOY_SUBDOMAIN_DOMAIN}"
+    cf = await integrations.cloudflare_create_record(
+        hostname=hostname, target=f"{app.slug}.tunnel"
+    )
+    app.cloudflare_record_id = cf.external_id
+    app.tunnel_status = "active" if cf.ok else "failed"
+    if cf.ok:
+        app.app_url = f"https://{hostname}"
+
+
+@router.post("/apps/{app_id}/tunnel")
+async def refresh_app_tunnel(
+    app_id: UUID, db: AsyncSession = Depends(get_db)
+):
+    """Buat/segarkan record DNS tunnel untuk aplikasi (subdomain → tunnel)."""
+    app = await db.get(ExternalApplication, app_id)
+    if not app:
+        raise HTTPException(status_code=404, detail="Aplikasi tidak ditemukan")
+    if not app.subdomain:
+        raise HTTPException(
+            status_code=400, detail="Subdomain aplikasi belum diisi"
+        )
+    await _move_tunnel_record(app, None, app.subdomain)
+    await db.commit()
+    await db.refresh(app)
+    return app
+
 
 @router.get("/apps")
 async def list_all_apps(db: AsyncSession = Depends(get_db)):
@@ -116,10 +165,43 @@ async def update_app(app_id: UUID, payload: AppUpdate, db: AsyncSession = Depend
     app = await db.get(ExternalApplication, app_id)
     if not app:
         raise HTTPException(status_code=404, detail="Aplikasi tidak ditemukan")
-    
-    for key, value in payload.model_dump(exclude_unset=True).items():
+
+    data = payload.model_dump(exclude_unset=True)
+    old_subdomain = app.subdomain
+    new_subdomain = data.get("subdomain", old_subdomain)
+
+    if data.get("slug") and data["slug"] != app.slug:
+        exists = await db.execute(
+            select(ExternalApplication).where(
+                ExternalApplication.slug == data["slug"],
+                ExternalApplication.id != app.id,
+            )
+        )
+        if exists.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Slug aplikasi sudah terdaftar")
+    if new_subdomain and new_subdomain != old_subdomain:
+        taken = await db.execute(
+            select(ExternalApplication).where(
+                ExternalApplication.subdomain == new_subdomain,
+                ExternalApplication.id != app.id,
+            )
+        )
+        if taken.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Subdomain sudah dipakai aplikasi lain")
+
+    for key, value in data.items():
         setattr(app, key, value)
-        
+
+    # Host + port lokal dipakai untuk Cloudflare Tunnel dan health check.
+    if app.host and app.port and not app.health_url:
+        app.health_url = f"http://{app.host}:{app.port}"
+    if new_subdomain and not app.app_url:
+        app.app_url = f"https://{new_subdomain}.{settings.DEPLOY_SUBDOMAIN_DOMAIN}"
+
+    # Subdomain berubah → record DNS lama dihapus, yang baru dibuat.
+    if new_subdomain != old_subdomain:
+        await _move_tunnel_record(app, old_subdomain, new_subdomain)
+
     await db.commit()
     await db.refresh(app)
     return app

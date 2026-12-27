@@ -1087,6 +1087,17 @@ export function useProvisionProjectResources() {
   })
 }
 
+export function useSyncDeploymentApp() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.syncApp(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["deployments"] })
+      qc.invalidateQueries({ queryKey: ["admin", "apps"] })
+    },
+  })
+}
+
 export function useUpdateDeploymentConfig() {
   const qc = useQueryClient()
   return useMutation({
@@ -1253,6 +1264,18 @@ export function useArchiveProject() {
   return useMutation({
     mutationFn: (id: string) => deploymentService.archive(id),
     onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useDeleteProject(admin: boolean) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      admin ? deploymentService.remove(id) : deploymentService.removeOwn(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["deployments"] })
+      qc.invalidateQueries({ queryKey: ["admin", "apps"] })
+    },
   })
 }
 

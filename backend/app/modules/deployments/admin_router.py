@@ -18,9 +18,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependencies import get_current_user, get_db
 from app.modules.admin.service import SettingsValidationError
-from app.modules.deployments import integrations
+from app.modules.deployments import app_sync, integrations
 from app.modules.deployments.config import load_config, save_config, to_public
-from app.modules.deployments.models import CourseCode, DeploymentProject
+from app.modules.deployments.models import (
+    STATUS_DEPLOYED,
+    STATUS_PENDING_APPROVAL,
+    STATUS_PROVISIONING,
+    STATUS_READY_TO_DEPLOY,
+    STATUS_REPO_READY,
+    CourseCode,
+    DeploymentProject,
+)
 from app.modules.deployments.permissions import is_admin
 from app.modules.deployments.schemas import CourseCodeOut, ProjectOut
 from app.modules.deployments.service import DeploymentError, DeploymentService
@@ -215,6 +223,12 @@ async def provision_project_resources(
             status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan"
         )
     service = DeploymentService(db)
+    was_stuck = project.status == STATUS_PROVISIONING
+    if was_stuck:
+        # Proyek yang menggantung di "provisioning" (mis. task lama yang
+        # mati) dikembalikan ke antrean persetujuan lebih dulu.
+        project.status = STATUS_PENDING_APPROVAL
+        await db.flush()
     try:
         results = await service.provision_resources(project, actor_id=user.id)
     except DeploymentError as exc:
@@ -222,8 +236,89 @@ async def provision_project_resources(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    if was_stuck:
+        project.status = STATUS_REPO_READY
+        await service.audit(
+            project.id, "project", "provisioned", user.id, str(project.id)
+        )
     await db.commit()
     return {"ok": True, "results": results}
+
+
+@admin_router.delete("/{project_id}")
+async def delete_project(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Hapus proyek deployment beserta datanya (anggota, env, persetujuan).
+
+    Aplikasi yang sedang berjalan harus diarsipkan dulu. Resource eksternal
+    (repo GitHub, database aplikasi, bucket) tidak dihapus otomatis.
+    """
+    if not is_admin(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hanya SysAdmin yang boleh menghapus proyek",
+        )
+    user = await _current_user_row(db, current_user)
+    res = await db.execute(
+        select(DeploymentProject).where(DeploymentProject.id == project_id)
+    )
+    project = res.scalar_one_or_none()
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan"
+        )
+    service = DeploymentService(db)
+    try:
+        result = await service.delete_project(project, actor_id=user.id)
+    except DeploymentError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    await db.commit()
+    return result
+
+
+@admin_router.post("/{project_id}/sync-app")
+async def sync_portal_app(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Sinkronkan proyek deployment ke daftar aplikasi portal.
+
+    Membuat atau memperbarui baris `external_applications` (dengan badge
+    "Deployment") supaya kolomnya sama dengan aplikasi manual.
+    """
+    if not is_admin(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hanya SysAdmin yang boleh menyinkronkan aplikasi",
+        )
+    user = await _current_user_row(db, current_user)
+    res = await db.execute(
+        select(DeploymentProject).where(DeploymentProject.id == project_id)
+    )
+    project = res.scalar_one_or_none()
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Proyek tidak ditemukan"
+        )
+    service = DeploymentService(db)
+    app = await app_sync.sync_portal_app(
+        db,
+        project,
+        is_active=project.status in (STATUS_DEPLOYED, STATUS_READY_TO_DEPLOY),
+    )
+    await service.audit(
+        project.id, "integration", "sync_app", user.id, str(project.id),
+        {"app_slug": app.slug if app else None},
+    )
+    await db.commit()
+    return {"ok": True, "app_slug": app.slug if app else None}
 
 
 # ======================================================================
