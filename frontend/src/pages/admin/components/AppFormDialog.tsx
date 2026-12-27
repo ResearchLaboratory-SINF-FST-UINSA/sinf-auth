@@ -1,18 +1,13 @@
 /**
  * @pages/admin/components/AppFormDialog
  *
- * Dialog form untuk create + edit External Application. Field slug
- * harus unik (dicek server-side). icon_url & display_order opsional.
- *
- * Sections: identitas aplikasi (nama/slug/URL/ikon) + konfigurasi
- * health-check (target probe) yang dipakai health monitor backend.
- *
- * Skema payload selaras dengan backend/app/modules/admin/schemas.py
- * (AppCreate / AppUpdate). Field health dikirim dalam bentuk
- * snake_case, sama seperti field lain di layer admin.
+ * Dialog form untuk create + edit External Application.
+ * Slug kini bisa diedit. Slug harus unik (dicek server-side). Mengubah slug
+ * dapat memutus tautan atau integrasi yang memakai slug lama, jadi diberi
+ * peringatan saat diubah.
  */
 
-import { useState } from "react"
+import { useState, type FormEvent } from "react"
 import { AxiosError } from "axios"
 import { AppWindow, ExternalLink, Loader2 } from "lucide-react"
 import {
@@ -38,24 +33,15 @@ interface AppFormDialogProps {
 }
 
 const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
-
-/** Batas atas timeout probe (ms) — sama dengan backend HEALTH_TIMEOUT_MS_MAX. */
 const HEALTH_TIMEOUT_MS_MAX = 120000
-
-/** Default konfigurasi health untuk aplikasi baru. */
 const DEFAULT_HEALTH_PATH = "/health"
 const DEFAULT_HEALTH_TIMEOUT_MS = 5000
 
 /**
- * Ubah `detail` dari error Axios menjadi teks yang bisa ditampilkan.
- * FastAPI mengirim `detail` berupa string untuk HTTPException, tapi berupa
- * array of object untuk 422 validation error — array itu harus diratakan
- * supaya tidak jadi React child yang tidak valid.
+ * Ubah `detail` dari error Axios menjadi teks. FastAPI mengirim string untuk
+ * HTTPException, dan array untuk 422 validation error.
  */
-function formatApiError(
-  detail: unknown,
-  fallback: string,
-): string {
+function formatApiError(detail: unknown, fallback: string): string {
   if (typeof detail === "string" && detail.trim()) return detail
   if (Array.isArray(detail)) {
     const parts = detail
@@ -84,8 +70,7 @@ export function AppFormDialog({ open, onOpenChange, editing }: AppFormDialogProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        {/* DialogContent (di dalam portal) di-unmount saat dialog ditutup,
-            sehingga state form di-reset otomatis setiap kali form dibuka. */}
+        {/* DialogContent di-unmount saat ditutup, jadi state form ikut ter-reset. */}
         <AppFormPanel
           key={editing?.id ?? "new"}
           editing={editing ?? null}
@@ -113,21 +98,19 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
   const [iconUrl, setIconUrl] = useState(editing?.icon_url ?? "")
   const [displayOrder, setDisplayOrder] = useState(editing?.display_order ?? 0)
   const [isActive, setIsActive] = useState(editing?.is_active ?? true)
-  const [healthEnabled, setHealthEnabled] = useState(
-    editing?.health_enabled ?? true,
-  )
+  const [healthEnabled, setHealthEnabled] = useState(editing?.health_enabled ?? true)
   const [healthUrl, setHealthUrl] = useState(editing?.health_url ?? "")
-  const [healthPath, setHealthPath] = useState(
-    editing?.health_path ?? DEFAULT_HEALTH_PATH,
-  )
+  const [healthPath, setHealthPath] = useState(editing?.health_path ?? DEFAULT_HEALTH_PATH)
   const [healthTimeoutMs, setHealthTimeoutMs] = useState(
     editing?.health_timeout_ms ?? DEFAULT_HEALTH_TIMEOUT_MS,
   )
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
+  const slugChanged = isEdit && editing !== null && slug.trim() !== editing.slug
+
   function onNameChange(value: string) {
     setName(value)
-    // Auto-suggest slug hanya untuk create baru.
+    // Saran slug otomatis hanya saat membuat aplikasi baru dan slug masih kosong.
     if (!isEdit && !slug) {
       setSlug(
         value
@@ -138,21 +121,19 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
     }
   }
 
-  async function onSubmit(e: React.FormEvent) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrMsg(null)
+
     if (!name.trim() || !slug.trim() || !appUrl.trim()) {
       setErrMsg("Nama, slug, dan URL aplikasi wajib diisi.")
       return
     }
-    if (!isEdit && !SLUG_REGEX.test(slug.trim())) {
-      setErrMsg(
-        "Slug hanya boleh berisi huruf kecil, angka, dan tanda hubung.",
-      )
+    if (!SLUG_REGEX.test(slug.trim())) {
+      setErrMsg("Slug hanya boleh berisi huruf kecil, angka, dan tanda hubung.")
       return
     }
     try {
-      // Coba parse URL untuk validasi cepat di FE.
       new URL(appUrl.trim())
     } catch {
       setErrMsg("URL aplikasi tidak valid.")
@@ -171,8 +152,7 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
     const timeout = Number(healthTimeoutMs)
     const rawHealthUrl = healthUrl.trim()
 
-    // Health URL hanya valid kalau http/https — dicek di FE supaya tidak
-    // berakhir sebagai 422 dari server.
+    // Health URL hanya valid jika http/https. Dicek di FE agar tidak jadi 422.
     let healthUrlValue: string | null = null
     if (rawHealthUrl) {
       try {
@@ -198,11 +178,7 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
         setErrMsg("Health Path harus diawali tanda hubung slash (/).")
         return
       }
-      if (
-        !Number.isFinite(timeout) ||
-        timeout <= 0 ||
-        timeout > HEALTH_TIMEOUT_MS_MAX
-      ) {
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > HEALTH_TIMEOUT_MS_MAX) {
         setErrMsg(
           `Timeout health harus antara 1 dan ${HEALTH_TIMEOUT_MS_MAX} milidetik.`,
         )
@@ -293,14 +269,18 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
             type="text"
             placeholder="tracer-study"
             value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            disabled={isEdit}
-            className={isEdit ? "bg-muted/40 cursor-not-allowed" : ""}
+            onChange={(e) => setSlug(e.target.value.toLowerCase())}
           />
-          <p className="text-[11px] text-muted-foreground">
-            Identitas unik aplikasi (huruf kecil, angka, tanda hubung).
-            Tidak dapat diubah setelah dibuat.
-          </p>
+          {slugChanged ? (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              Mengubah slug dapat memutus tautan atau integrasi yang masih memakai
+              slug lama ({editing?.slug}).
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              Identitas unik aplikasi (huruf kecil, angka, tanda hubung).
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -350,8 +330,7 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
               Aktifkan pemeriksaan health
             </Label>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Aplikasi akan diprobe secara berkala untuk memeriksa
-              ketersediaannya.
+              Aplikasi akan diprobe secara berkala untuk memeriksa ketersediaannya.
             </p>
           </div>
 
@@ -415,15 +394,11 @@ function AppFormPanel({ editing, isEdit, onOpenChange }: AppFormPanelProps) {
               min={0}
               step={1}
               value={displayOrder}
-              onChange={(e) =>
-                setDisplayOrder(Number.parseInt(e.target.value, 10) || 0)
-              }
+              onChange={(e) => setDisplayOrder(Number.parseInt(e.target.value, 10) || 0)}
             />
           </div>
           <div className="flex items-end justify-between rounded-md border bg-muted/30 px-3 py-2 h-9">
-            <div>
-              <p className="text-xs font-medium">Aktif</p>
-            </div>
+            <p className="text-xs font-medium">Aktif</p>
             <Switch checked={isActive} onCheckedChange={setIsActive} />
           </div>
         </div>
