@@ -185,3 +185,53 @@ async def send_health_alert_email(
         start_tls=not is_secure,
         use_tls=is_secure,
     )
+
+
+async def send_project_email(
+    to_emails: list[str], subject: str, body: str
+) -> None:
+    """Notifikasi generik modul App Deployment.
+
+    Dipakai untuk event siklus hidup proyek (disetujui, ditolak, deploy sukses,
+    disuspend). Caller yang menangani exception supaya kegagalan SMTP tidak
+    menghentikan alur bisnis.
+    """
+    if not to_emails:
+        return
+
+    portal = get_app_name()
+    message_obj = EmailMessage()
+    message_obj["From"] = f"{get_smtp_from_name()} <{get_smtp_from_email()}>"
+    message_obj["To"] = ", ".join(to_emails)
+    message_obj["Subject"] = f"[{portal}] {subject}"
+
+    message_obj.set_content(
+        f"{body}\n\n"
+        f"---\n"
+        f"Email ini dikirim otomatis oleh sistem {portal}.\n"
+        "Balasan email ini tidak diproses."
+    )
+
+    e_subject = escape(subject)
+    e_body = escape(body)
+    e_portal = escape(portal)
+    html_content = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
+        <h2 style="color: #2b3a4a; margin: 0 0 12px;">{e_subject}</h2>
+        <p style="color: #444; font-size: 13px; line-height: 1.6; white-space: pre-line;">{e_body}</p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0 12px 0;" />
+        <p style="color: #999; font-size: 11px;">Email otomatis dari sistem {e_portal}. Balasan email ini tidak diproses.</p>
+    </div>
+    """
+    message_obj.add_alternative(html_content, subtype="html")
+
+    is_secure = get_smtp_secure()
+    await aiosmtplib.send(
+        message_obj,
+        hostname=get_smtp_host(),
+        port=get_smtp_port(),
+        username=get_smtp_user(),
+        password=get_smtp_pass(),
+        start_tls=not is_secure,
+        use_tls=is_secure,
+    )

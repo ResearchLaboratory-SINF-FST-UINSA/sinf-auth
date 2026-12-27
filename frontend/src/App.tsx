@@ -28,6 +28,10 @@ import PortalPage from "@/pages/PortalAppsPage"
 import GatewayListPage from "@/pages/gateways/GatewayListPage"
 import AdminGatewayPage from "@/pages/admin/AdminGatewayPage"
 import NotFoundPage from "@/pages/NotFoundPage"
+import AppDeploymentListPage from "@/pages/forms/AppDeploymentListPage"
+import AppDeploymentFormPage from "@/pages/forms/AppDeploymentFormPage"
+import AppDeploymentDetailPage from "@/pages/forms/AppDeploymentDetailPage"
+import AdminDeploymentPage from "@/pages/admin/AdminDeploymentPage"
 import "./sidebar.css"
 
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"))
@@ -102,12 +106,18 @@ export default function App() {
                 <Route path="users" element={<ManagementUsersPage />} />
                 <Route path="gateways" element={<AdminGatewayPage />} />
                 <Route path="gateways/:type" element={<AdminGatewayPage />} />
+                <Route path="deployments" element={<AdminDeploymentPage />} />
               </Route>
               <Route path="/manage/users" element={<ManagementUsersPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
               {/* Remote Gateway — submenu per tipe + "Dibagikan dengan Saya" */}
               <Route path="/gateways/shared" element={<GatewayListPage scope="shared" />} />
               <Route path="/gateways/:type" element={<GatewayListPage scope="mine" />} />
+              {/* Modul Service Form — App Deployment (PRD app-deployment-final) */}
+              <Route path="/forms/app-deployment" element={<AppDeploymentListPage />} />
+              <Route path="/forms/app-deployment/new" element={<AppDeploymentFormPage />} />
+              <Route path="/forms/app-deployment/:id" element={<AppDeploymentDetailPage />} />
+              <Route path="/forms/app-deployment/:id/edit" element={<AppDeploymentFormPage />} />
             </Route>
           </Route>
 

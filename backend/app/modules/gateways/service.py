@@ -33,6 +33,7 @@ from app.modules.gateways.models import (
     AUDIT_UNSHARE,
     AUDIT_UPDATE,
     AUDIT_RESET_BY_ADMIN,
+    AUDIT_REVOKE_SESSIONS,
     Gateway,
     GatewayAuditLog,
     GatewaySession,

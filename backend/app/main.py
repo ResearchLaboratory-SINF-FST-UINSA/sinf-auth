@@ -15,6 +15,8 @@ from app.modules.admin.router import router as admin_router
 from app.modules.admin.router import public_router as settings_public_router
 from app.modules.gateways.router import router as gateways_router
 from app.modules.gateways.admin_router import router as gateways_admin_router
+from app.modules.deployments.router import router as deployments_router
+from app.modules.deployments.admin_router import admin_router as deployments_admin_router
 from app.common.dependencies import get_db
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -136,3 +138,5 @@ app.include_router(auth_router, prefix="/api/auth", tags=["Auth"])
 app.include_router(users_router, prefix="/api/users", tags=["Users"])
 app.include_router(users_management_router, prefix="/api/users", tags=["Users Management"])
 app.include_router(portal_router, prefix="/api/portal", tags=["Portal"])
+app.include_router(deployments_router, prefix="/api/deployments", tags=["Deployments"])
+app.include_router(deployments_admin_router, prefix="/api/admin/deployments", tags=["Admin Deployments"])

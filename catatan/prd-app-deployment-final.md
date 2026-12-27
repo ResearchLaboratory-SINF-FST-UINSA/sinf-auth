@@ -805,3 +805,25 @@ CREATE TABLE course_audit_logs (
 CREATE INDEX idx_course_offerings_term   ON course_offerings(term_id);
 CREATE INDEX idx_course_lecturers_user   ON course_lecturers(user_id);
 CREATE INDEX idx_course_audit_entity     ON course_audit_logs(entity, entity_id);
+
+
+Dwi Rolliawati, S.T., M.T.	197909272014032001	dwi_roll@uinsa.ac.id
+Dr.Eng. Anang Kunaefi, S.Kom., M.Kom.	197911132014031001	akunaefi@uinsa.ac.id
+Dr. Yusuf Amrozi, S.T., M.MT.	197607032008011014	yusuf.amrozi@uinsa.ac.id
+Prof. Imas Maesaroh, M.Lib., Ph.D.	196605141992032001	""
+Bayu Adhi Nugroho, Ph.D.	197905182014031001	bayu@uinsa.ac.id
+Dr. Moch Yasin, S.Kom., M.Kom., M.B.A.	198808302014031001	moch.yasin@uinsa.ac.id
+Dr. M. Khusnu Milad, S.T., M.MT.	197901292014031002	m.milad@uinsa.ac.id
+Noor Wahyudi, S.Kom., M.Kom.	198403232014031002	n.wahyudi@uinsa.ac.id
+Mujib Ridwan, S.Kom., M.T.	198604272014031004	mujibrw@uinsa.ac.id
+Ahmad Yusuf, S.Kom., M.Kom.	199001202014031003	ahmadyusuf@uinsa.ac.id
+Khalid, S.Kom., M.Kom.	197906092014031002	khalid@uinsa.ac.id
+Dr. Achmad Teguh Wibowo, M.T.	198810262014031003	atw@uinsa.ac.id
+Muhammad Andik Izzuddin, M.T.	198403072014031001	andik@uinsa.ac.id
+Faris Mushlihul Amin, S.Kom., M.Kom.	198808132014031001	faris@uinsa.ac.id
+Indri Sudanawati Rozas, S.Kom., M.Kom.	198207212014032001	indrisrozas@uinsa.ac.id
+Dr. Ilham, S.Kom, M.Kom	198011082014031002	ilham@uinsa.ac.id
+Subhan Nooriansyah, S.Kom., M.Kom.	199012282020121010	subhan.nooriansyah@uinsa.ac.id
+Nita Yalina, S.Kom., M.MT, Ph.D.	198702082014032003	nitayalina@uinsa.ac.id
+Yunita Ardilla, S.Kom., M.MT.	199206042020122015	yunita.ardilla@uinsa.ac.id
+Andhy Permadi, S.T., M.Kom.	198110142014031002	andhy@uinsa.ac.id

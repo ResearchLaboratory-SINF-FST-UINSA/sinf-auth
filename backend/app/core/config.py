@@ -101,6 +101,42 @@ class Settings(BaseSettings):
     ALERT_NOTIFY_DEGRADED: bool = True
 
     # ------------------------------------------------------------------
+    # Modul Service Form — App Deployment
+    # ------------------------------------------------------------------
+    # Rentang host port yang boleh dialokasikan ke aplikasi.
+    DEPLOY_PORT_RANGE_START: int = 20000
+    DEPLOY_PORT_RANGE_END: int = 49151
+    # Domain dasar untuk subdomain aplikasi.
+    DEPLOY_SUBDOMAIN_DOMAIN: str = "sinflab.my.id"
+    # Batas total perpanjangan masa aktif (hari) per proyek.
+    DEPLOY_EXTENSION_MAX_DAYS: int = 14
+    # Organization GitHub tempat repo dibuat.
+    DEPLOY_GITHUB_ORG: str = "labsifst"
+    DEPLOY_GITHUB_TOKEN: str = ""
+    DEPLOY_PORTAINER_URL: str = ""
+    DEPLOY_PORTAINER_TOKEN: str = ""
+    DEPLOY_CLOUDFLARE_ZONE_ID: str = ""
+    DEPLOY_CLOUDFLARE_TOKEN: str = ""
+    # Direktori tempat secret aplikasi ditulis sebagai file Docker secret.
+    # Path ini harus berada di host yang menjalankan docker daemon, karena
+    # compose mereferensikannya lewat `secrets: file:`.
+    DEPLOY_DOCKER_SECRET_DIR: str = "/opt/sinf-secrets"
+
+    # ------------------------------------------------------------------
+    # Object storage (Silo / MinIO)
+    # ------------------------------------------------------------------
+    # Dipakai modul App Deployment untuk membuat bucket per proyek.
+    S3_ENDPOINT_URL: str = ""
+    S3_PUBLIC_ENDPOINT_URL: str = ""
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_BUCKET_NAME: str = ""
+    S3_REGION: str = "us-east-1"
+    SILO_CONSOLE_URL: str = ""
+    SILO_CONSOLE_ACCESS_KEY: str = ""
+    SILO_CONSOLE_SECRET_KEY: str = ""
+
+    # ------------------------------------------------------------------
     # Remote Gateway
     # ------------------------------------------------------------------
     # Master key enkripsi secret kredensial gateway (Fernet key,

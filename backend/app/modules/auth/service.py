@@ -1,3 +1,4 @@
+import logging
 import random
 import time
 import httpx
@@ -11,6 +12,8 @@ from app.modules.users.repository import UserRepository
 from app.modules.users.models import EmailVerification, Role, UserRole, StudentProfile
 from app.modules.auth.schemas import RegisterRequest, ConfirmPasswordReset
 from app.core.email import send_otp_email
+
+logger = logging.getLogger(__name__)
 
 class AuthService:
     def __init__(self, db: AsyncSession):

@@ -85,6 +85,27 @@ class KeycloakAdminClient:
             if res.status_code not in (204, 200):
                 raise AppException("Gagal menambahkan role group di Keycloak", 400)
 
+    async def find_user(self, username: str | None = None, email: str | None = None) -> dict | None:
+        """Cari user Keycloak berdasarkan username atau email.
+
+        Dipakai saat seeding/import supaya prosesnya idempoten: user yang
+        sudah ada tidak dibuat dua kali.
+        """
+        token = await self.get_admin_token()
+        url = f"{self.base_url}/admin/realms/{self.realm}/users"
+        params = {"exact": "true"}
+        if username:
+            params["username"] = username
+        if email:
+            params["email"] = email
+        headers = {"Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(url, params=params, headers=headers)
+            if res.status_code != 200:
+                return None
+            users = res.json()
+            return users[0] if users else None
+
     async def remove_user_from_group(self, keycloak_id: str, group_id: str):
         """Kebalikan dari add_user_to_group — dipakai saat rollback approval."""
         token = await self.get_admin_token()

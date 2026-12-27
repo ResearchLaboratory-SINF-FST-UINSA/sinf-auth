@@ -20,6 +20,7 @@ import {
   Users,
   Network,
   LayoutGrid,
+  Rocket,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -130,7 +131,8 @@ const ADMIN_NAV_ITEMS = [
   { type: "link" as const, label: "Admin Overview", path: "/admin", icon: LayoutGrid },
   { type: "link" as const, label: "Admin Roles", path: "/admin/roles", icon: ShieldCheck },
   { type: "link" as const, label: "Admin Apps", path: "/admin/apps", icon: AppWindow },
-  { type: "link" as const, label: "Admin Configuration", path: "/admin/settings", icon: Settings }
+  { type: "link" as const, label: "Admin Configuration", path: "/admin/settings", icon: Settings },
+  { type: "link" as const, label: "App Deployment", path: "/admin/deployments", icon: Rocket }
 ]
 
 // Menu approval — ditampilkan untuk approver manapun (SysAdmin, KetuaProdi,

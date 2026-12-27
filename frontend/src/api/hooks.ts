@@ -62,6 +62,24 @@ import {
   type GatewayShare,
   type GatewayUpdatePayload,
 } from "./endpoints/gateway.service"
+import {
+  deploymentService,
+  type CourseCode,
+  type DeploymentAuditLog,
+  type DeploymentApproval,
+  type DeploymentConfig,
+  type DeploymentConfigPayload,
+  type DeploymentEnvVersion,
+  type DeploymentExtension,
+  type DeploymentHealth,
+  type DeploymentMeta,
+  type DeploymentProject,
+  type DeploymentUserSearchResult,
+  type ProjectCredentials,
+  type Stage1Payload,
+  type Stage1UpdatePayload,
+  type Stage2Payload,
+} from "./endpoints/deployment.service"
 import { clearCookie, readCookie, AUTH_COOKIE } from "@/lib/cookies"
 import { markExplicitLogout } from "./client"
 import type { AppPreferences } from "@/lib/appPreferences"
@@ -890,5 +908,359 @@ export function useAdminUnshareGateway() {
 export function useAdminGatewaySession() {
   return useMutation({
     mutationFn: (id: string) => gatewayService.adminCreateSession(id),
+  })
+}
+
+// ======================================================================
+// MODULE SERVICE FORM — APP DEPLOYMENT
+// ======================================================================
+
+export const qkDeployments = {
+  list: (status?: string) => ["deployments", "list", status ?? ""] as const,
+  detail: (id: string) => ["deployments", "detail", id] as const,
+  meta: ["deployments", "meta"] as const,
+  courseCodes: ["deployments", "course-codes"] as const,
+  health: (id: string) => ["deployments", "health", id] as const,
+  audit: (id: string) => ["deployments", "audit", id] as const,
+  approvals: (id: string) => ["deployments", "approvals", id] as const,
+  envVersions: (id: string) => ["deployments", "env-versions", id] as const,
+  extensions: (id: string) => ["deployments", "extensions", id] as const,
+  integrations: ["deployments", "integrations"] as const,
+  config: ["deployments", "config"] as const,
+  credentials: (id: string) => ["deployments", "credentials", id] as const,
+  userSearch: (q: string, role: string) =>
+    ["deployments", "user-search", q, role] as const,
+}
+
+export function useDeploymentMeta() {
+  return useQuery<DeploymentMeta>({
+    queryKey: qkDeployments.meta,
+    queryFn: () => deploymentService.meta(),
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+export function useCourseCodes() {
+  return useQuery<CourseCode[]>({
+    queryKey: qkDeployments.courseCodes,
+    queryFn: () => deploymentService.courseCodes(),
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+export function useDeployments(status?: string) {
+  return useQuery<DeploymentProject[]>({
+    queryKey: qkDeployments.list(status),
+    queryFn: () => deploymentService.list(status),
+    staleTime: 20_000,
+    // Poll selama ada proyek yang provisioning-nya masih berjalan.
+    refetchInterval: (query) => {
+      const list = query.state.data
+      if (!Array.isArray(list)) return false
+      return list.some((p) => p.status === "provisioning") ? 5_000 : false
+    },
+  })
+}
+
+export function useDeployment(id: string | null) {
+  return useQuery<DeploymentProject>({
+    queryKey: qkDeployments.detail(id ?? ""),
+    queryFn: () => deploymentService.get(id as string),
+    enabled: Boolean(id),
+    // Saat provisioning berjalan di latar belakang, status bisa saja
+    // berubah dari `provisioning` ke `repo_ready` — poll sampai selesai.
+    refetchInterval: (query) =>
+      query.state.data?.status === "provisioning" ? 5_000 : false,
+  })
+}
+
+export function useDeploymentHealth(id: string | null, enabled = true) {
+  return useQuery<DeploymentHealth>({
+    queryKey: qkDeployments.health(id ?? ""),
+    queryFn: () => deploymentService.health(id as string),
+    enabled: Boolean(id) && enabled,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useDeploymentApprovals(id: string | null) {
+  return useQuery<DeploymentApproval[]>({
+    queryKey: qkDeployments.approvals(id ?? ""),
+    queryFn: () => deploymentService.approvals(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export function useDeploymentAudit(id: string | null) {
+  return useQuery<DeploymentAuditLog[]>({
+    queryKey: qkDeployments.audit(id ?? ""),
+    queryFn: () => deploymentService.audit(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export function useDeploymentEnvVersions(id: string | null) {
+  return useQuery<DeploymentEnvVersion[]>({
+    queryKey: qkDeployments.envVersions(id ?? ""),
+    queryFn: () => deploymentService.envVersions(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export function useDeploymentExtensions(id: string | null) {
+  return useQuery<DeploymentExtension[]>({
+    queryKey: qkDeployments.extensions(id ?? ""),
+    queryFn: () => deploymentService.listExtensions(id as string),
+    enabled: Boolean(id),
+  })
+}
+
+export function useIntegrationStatus(enabled = false) {
+  return useQuery<Record<string, boolean>>({
+    queryKey: qkDeployments.integrations,
+    queryFn: () => deploymentService.integrations(),
+    enabled,
+    staleTime: 60_000,
+  })
+}
+
+export function useUserSearch(
+  q: string,
+  role = "",
+  enabled = true,
+) {
+  return useQuery<DeploymentUserSearchResult[]>({
+    queryKey: qkDeployments.userSearch(q, role),
+    queryFn: () => deploymentService.searchUsers({ q, role }),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+export function useProjectCredentials(id: string | null, enabled = true) {
+  return useQuery<ProjectCredentials>({
+    queryKey: qkDeployments.credentials(id ?? ""),
+    queryFn: () => deploymentService.credentials(id as string),
+    enabled: Boolean(id) && enabled,
+    retry: false,
+  })
+}
+
+export function useRotateCredentials() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      rotateDbPassword,
+      rotateStorageKey,
+    }: {
+      id: string
+      rotateDbPassword?: boolean
+      rotateStorageKey?: boolean
+    }) =>
+      deploymentService.rotateCredentials(id, {
+        rotate_db_password: rotateDbPassword,
+        rotate_storage_key: rotateStorageKey,
+      }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: qkDeployments.credentials(vars.id) })
+    },
+  })
+}
+
+export function useDeploymentConfig(enabled = false) {
+  return useQuery<DeploymentConfig>({
+    queryKey: qkDeployments.config,
+    queryFn: () => deploymentService.config(),
+    enabled,
+    staleTime: 60_000,
+  })
+}
+
+export function useProvisionProjectResources() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.provision(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["deployments"] })
+    },
+  })
+}
+
+export function useUpdateDeploymentConfig() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: DeploymentConfigPayload) =>
+      deploymentService.updateConfig(payload),
+    onSuccess: (data) => {
+      qc.setQueryData(qkDeployments.config, data)
+      qc.invalidateQueries({ queryKey: qkDeployments.integrations })
+    },
+  })
+}
+
+/** Invalidate semua query modul deployment — dipakai setelah mutasi apa pun. */
+function invalidateDeployments(qc: ReturnType<typeof useQueryClient>, id?: string) {
+  qc.invalidateQueries({ queryKey: ["deployments"] })
+  if (id) qc.invalidateQueries({ queryKey: qkDeployments.detail(id) })
+}
+
+export function useCreateDeployment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: Stage1Payload) => deploymentService.create(payload),
+    onSuccess: () => invalidateDeployments(qc),
+  })
+}
+
+export function useUpdateDeployment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; payload: Stage1UpdatePayload }) =>
+      deploymentService.update(vars.id, vars.payload),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useSubmitStage1() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.submitStage1(id),
+    onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useApproveDeployment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; note?: string }) =>
+      deploymentService.approve(vars.id, vars.note),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useRejectDeployment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; reason: string }) =>
+      deploymentService.reject(vars.id, vars.reason),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useSaveStage2() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; payload: Stage2Payload }) =>
+      deploymentService.saveStage2(vars.id, vars.payload),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useSubmitStage2() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.submitStage2(id),
+    onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useSetEnvVar() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      id: string
+      key: string
+      value: string
+      is_private?: boolean
+    }) =>
+      deploymentService.setEnv(
+        vars.id,
+        vars.key,
+        vars.value,
+        vars.is_private ?? true,
+      ),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useDeleteEnvVar() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; key: string }) =>
+      deploymentService.deleteEnv(vars.id, vars.key),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useAddDeploymentMember() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; user_id: string }) =>
+      deploymentService.addMember(vars.id, vars.user_id),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useRemoveDeploymentMember() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; user_id: string }) =>
+      deploymentService.removeMember(vars.id, vars.user_id),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useRequestExtension() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; days: number; reason: string }) =>
+      deploymentService.requestExtension(vars.id, vars.days, vars.reason),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useDecideExtension() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      id: string
+      decision: "approved" | "rejected"
+      note?: string
+    }) => deploymentService.decideExtension(vars.id, vars.decision, vars.note),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+export function useDeployProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.deploy(id),
+    onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useSuspendProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.suspend(id),
+    onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useArchiveProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deploymentService.archive(id),
+    onSuccess: (_d, id) => invalidateDeployments(qc, id),
+  })
+}
+
+export function useSetAlwaysActive() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: string; active: boolean }) =>
+      deploymentService.setAlwaysActive(vars.id, vars.active),
+    onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
   })
 }

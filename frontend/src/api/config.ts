@@ -105,6 +105,42 @@ export const BACKEND_CONFIG = {
       employeeProfile: (userId: string) =>
         `/users/management/${userId}/profile/employee`,
     },
+    deployments: {
+      list: "/deployments",
+      meta: "/deployments/meta",
+      courseCodes: "/deployments/course-codes",
+      repoNamePreview: "/deployments/repo-name-preview",
+      detail: (id: string) => `/deployments/${id}`,
+      submitStage1: (id: string) => `/deployments/${id}/submit`,
+      approve: (id: string) => `/deployments/${id}/approve`,
+      reject: (id: string) => `/deployments/${id}/reject`,
+      stage2: (id: string) => `/deployments/${id}/stage2`,
+      submitStage2: (id: string) => `/deployments/${id}/stage2/submit`,
+      env: (id: string) => `/deployments/${id}/env`,
+      envKey: (id: string, key: string) =>
+        `/deployments/${id}/env/${encodeURIComponent(key)}`,
+      envVersions: (id: string) => `/deployments/${id}/env/versions`,
+      members: (id: string) => `/deployments/${id}/members`,
+      member: (id: string, userId: string) =>
+        `/deployments/${id}/members/${userId}`,
+      extensions: (id: string) => `/deployments/${id}/extensions`,
+      extensionDecision: (id: string) => `/deployments/extensions/${id}/decide`,
+      health: (id: string) => `/deployments/${id}/health`,
+      audit: (id: string) => `/deployments/${id}/audit`,
+      credentials: (id: string) => `/deployments/${id}/credentials`,
+      userSearch: "/deployments/users/search",
+      approvals: (id: string) => `/deployments/${id}/approvals`,
+      adminDeploy: (id: string) => `/admin/deployments/${id}/deploy`,
+      adminSuspend: (id: string) => `/admin/deployments/${id}/suspend`,
+      adminArchive: (id: string) => `/admin/deployments/${id}/archive`,
+      adminAlwaysActive: (id: string) =>
+        `/admin/deployments/${id}/always-active`,
+      adminIntegrations: "/admin/deployments/integrations",
+      adminCourseCodes: "/admin/deployments/course-codes",
+      adminCourseCodesImport: "/admin/deployments/course-codes/import",
+      adminConfig: "/admin/deployments/config",
+      adminProvision: (id: string) => `/admin/deployments/${id}/provision`,
+    },
   },
 } as const
 
