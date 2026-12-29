@@ -16,8 +16,11 @@ admin tidak perlu rebuild container saat kredensial berubah.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
+import shutil
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
@@ -83,6 +86,8 @@ def github_configured() -> bool:
 
 
 _github_login_cache: tuple[float, str] | None = None
+#: Sampai kapan lookup login dianggap gagal (detik epoch).
+_github_login_failed_until: float = 0.0
 
 
 async def github_login() -> str | None:
@@ -91,14 +96,21 @@ async def github_login() -> str | None:
     Dipakai untuk membedakan "owner adalah organisasi" vs "owner adalah
     akun user": endpoint pembuatan repo berbeda (`/orgs/{org}/repos` vs
     `/user/repos`).
+
+    Kalau lookup gagal (jaringan putus, rate limit), login terakhir yang
+    diketahui tetap dipakai — bukan dianggap "bukan user". Salah classify
+    membuat POST ke `/orgs/<akun-user>/repos` yang dibalas 404.
     """
-    global _github_login_cache
+    global _github_login_cache, _github_login_failed_until
     token = github_token()
     if not token:
         return None
     now = time.time()
+    last_known = _github_login_cache[1] if _github_login_cache else None
     if _github_login_cache and now - _github_login_cache[0] < 600:
-        return _github_login_cache[1]
+        return last_known
+    if now < _github_login_failed_until:
+        return last_known
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             res = await client.get(
@@ -109,13 +121,18 @@ async def github_login() -> str | None:
                 },
             )
     except httpx.HTTPError:
-        return None
+        _github_login_failed_until = now + 60
+        return last_known
     if res.status_code != 200:
-        return None
+        _github_login_failed_until = now + 60
+        return last_known
     login = res.json().get("login")
     if login:
         _github_login_cache = (now, str(login))
-    return str(login) if login else None
+        _github_login_failed_until = 0.0
+        return str(login)
+    _github_login_failed_until = now + 60
+    return last_known
 
 
 async def github_owner() -> str:
@@ -152,57 +169,233 @@ async def github_create_repo(
     if not token:
         return _simulated("github", f"Repo '{name}' akan dibuat (simulasi)")
     owner = github_org()
-    path = (
-        "https://api.github.com/user/repos"
-        if await github_owner_is_user()
-        else f"https://api.github.com/orgs/{owner}/repos"
-    )
+    user_path = "https://api.github.com/user/repos"
+    org_path = f"https://api.github.com/orgs/{owner}/repos"
+    # Kandidat endpoint diurutkan sesuai hasil pemeriksaan owner. Kalau
+    # pemeriksaan itu gagal (jaringan/rate limit), owner dikira organisasi
+    # dulu — endpoint org akan membalas 404, lalu dicoba endpoint user.
+    if await github_owner_is_user():
+        paths = [user_path, org_path]
+    else:
+        paths = [org_path, user_path]
+
+    res = None
     async with httpx.AsyncClient(timeout=15.0) as client:
-        res = await client.post(
-            path,
-            json={"name": name, "private": private, "description": description},
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-    if res.status_code in (200, 201):
-        return IntegrationResult(True, False, res.json().get("html_url"))
-    if res.status_code == 422:
-        # Repo sudah ada — bukan kegagalan fatal, ambil URL-nya saja.
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            res = await client.get(
-                f"https://api.github.com/repos/{owner}/{name}",
-                headers={"Authorization": f"Bearer {token}"},
+        for path in paths:
+            res = await client.post(
+                path,
+                json={"name": name, "private": private, "description": description},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
             )
-        if res.status_code == 200:
-            return IntegrationResult(True, False, res.json().get("html_url"))
-    return _failed(f"GitHub: HTTP {res.status_code} — {res.text[:200]}")
+            if res.status_code in (200, 201):
+                return IntegrationResult(True, False, res.json().get("html_url"))
+            if res.status_code != 404:
+                break
+    if res is not None and res.status_code in (404, 422):
+        # Nama repo sudah dipakai (422) atau endpoint yang dipakai tidak
+        # bisa melihat repo tersebut (404) — cek apakah repo sebenarnya
+        # sudah ada sebelum menyebutnya gagal.
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            for lookup in (
+                f"https://api.github.com/repos/{owner}/{name}",
+                f"https://api.github.com/user/repos/{name}",
+            ):
+                res = await client.get(
+                    lookup, headers={"Authorization": f"Bearer {token}"}
+                )
+                if res.status_code == 200:
+                    return IntegrationResult(
+                        True, False, res.json().get("html_url")
+                    )
+                if res.status_code != 404:
+                    break
+    return _failed(f"GitHub: HTTP {res.status_code if res else 0} — {res.text[:200] if res else ''}")
+
+
+def _normalize_repo_ref(ref: str) -> str:
+    """Samakan berbagai bentuk input repo menjadi `owner/repo`.
+
+    Formulir dikirimkan bebas (user bisa paste `https://github.com/owner/repo`
+    atau `owner/repo`), sedangkan endpoint GitHub hanya menerima `owner/repo`.
+    Tanpa normalisasi, request menjadi `/repos/https://github.com/...` dan
+    GitHub membalas 404 padahal repo-nya ada.
+    """
+    value = (ref or "").strip()
+    value = re.sub(r"^https?://(www\.)?github\.com/", "", value, flags=re.I)
+    value = re.sub(r"^git@github\.com:", "", value, flags=re.I)
+    value = re.sub(r"^github\.com/", "", value, flags=re.I)
+    value = value.removesuffix(".git").strip("/")
+    return value
 
 
 async def github_fork_repo(*, repo_url: str, name: str) -> IntegrationResult:
-    """Fork repo pribadi ke organisasi target."""
+    """Fork repo sumber ke owner target (organisasi atau akun user)."""
     token = github_token()
     if not token:
         return _simulated("github", f"Repo '{name}' akan di-fork (simulasi)")
+    source_ref = _normalize_repo_ref(repo_url)
+    if source_ref.count("/") != 1:
+        return _failed(
+            f"URL repo sumber tidak valid: '{repo_url}' "
+            "(harus 'owner/repo' atau URL GitHub)"
+        )
+    owner = await github_owner()
+    if source_ref.split("/")[0].lower() == owner.lower():
+        # GitHub tidak bisa melakukan fork ke akun yang sudah menjadi
+        # pemilik repo sumber. Untuk kasus ini repo tujuan dibuat baru
+        # dan isinya disalin dari repo sumber (setara fork).
+        return await _copy_repo_content(
+            source_ref=source_ref, dest_name=name, owner=owner, token=token
+        )
     payload: dict = {"name": name}
     # Fork ke organisasi hanya valid kalau owner-nya memang organisasi;
     # kalau owner adalah akun user, fork mengikuti akun pemilik token.
     if not await github_owner_is_user():
         payload["organization"] = github_org()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
     async with httpx.AsyncClient(timeout=15.0) as client:
         res = await client.post(
-            f"https://api.github.com/repos/{repo_url}/forks",
+            f"https://api.github.com/repos/{source_ref}/forks",
             json=payload,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-            },
+            headers=headers,
         )
-    if res.status_code in (200, 201):
-        return IntegrationResult(True, False, res.json().get("html_url"))
+        if res.status_code in (200, 201):
+            return IntegrationResult(True, False, res.json().get("html_url"))
+        if res.status_code == 202:
+            # Fork diproses antrean di sisi GitHub — repo baru belum tentu
+            # ada. Tunggu sebentar lalu ambil URL-nya.
+            found = await _wait_for_fork(client, source_ref, name, headers)
+            if found:
+                return IntegrationResult(True, False, found)
+            return _failed(
+                f"Fork '{source_ref}' diproses antrean tapi repo '{name}' "
+                "belum muncul — coba provisioning ulang beberapa saat lagi"
+            )
+        if res.status_code == 422:
+            # Repo dengan nama itu sudah ada — ambil URL-nya saja.
+            existing = await client.get(
+                f"https://api.github.com/repos/{await github_owner()}/{name}",
+                headers=headers,
+            )
+            if existing.status_code == 200:
+                return IntegrationResult(True, False, existing.json().get("html_url"))
+        if res.status_code == 404:
+            return _failed(
+                f"Repo sumber '{source_ref}' tidak ditemukan atau tidak bisa "
+                "diakses oleh akun ini"
+            )
     return _failed(f"GitHub: HTTP {res.status_code} — {res.text[:200]}")
+
+
+async def _wait_for_fork(
+    client: httpx.AsyncClient, name: str, headers: dict
+) -> str | None:
+    """Tunggu repo fork muncul, lalu kembalikan URL-nya.
+
+    GitHub membuat fork secara asinkron: status 202 dijawab sebelum repo
+    benar-benar ada, jadi kita poll sebentar.
+    """
+    owner = await github_owner()
+    for _ in range(6):
+        res = await client.get(
+            f"https://api.github.com/repos/{owner}/{name}", headers=headers
+        )
+        if res.status_code == 200:
+            return res.json().get("html_url")
+        await asyncio.sleep(1.5)
+    return None
+
+
+async def _copy_repo_content(
+    *, source_ref: str, dest_name: str, owner: str, token: str
+) -> IntegrationResult:
+    """Buat repo baru berisi salinan isi repo sumber.
+
+    Dipakai saat repo sumber dan repo tujuan sama-sama milik akun yang
+    sama — GitHub menolak fork ke akun pemilik repo.
+    """
+    created = await github_create_repo(name=dest_name, description="")
+    if not created.ok:
+        return created
+    if not await _git_mirror_push(
+        source_ref=source_ref, dest_ref=f"{owner}/{dest_name}", token=token
+    ):
+        return _failed(
+            f"Repo '{dest_name}' dibuat tapi isi repo sumber '{source_ref}' "
+            "gagal disalin — repo masih kosong"
+        )
+    return IntegrationResult(
+        True, False, created.external_id, f"Disalin dari repo '{source_ref}'"
+    )
+
+
+async def _git_mirror_push(*, source_ref: str, dest_ref: str, token: str) -> bool:
+    """Salin seluruh ref repo sumber ke repo tujuan lewat `git push --mirror`."""
+    workdir = Path(tempfile.mkdtemp(prefix="gh-mirror-"))
+    try:
+        askpass = workdir / "askpass.sh"
+        askpass.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in\n'
+            '*Username*) echo "x-access-token";;\n'
+            '*) echo "$GH_MIRROR_TOKEN";;\n'
+            "esac\n"
+        )
+        askpass.chmod(0o700)
+        env = {
+            **os.environ,
+            "GIT_ASKPASS": str(askpass),
+            "GH_MIRROR_TOKEN": token,
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        clone = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--mirror",
+            f"https://github.com/{source_ref}.git",
+            str(workdir / "src.git"),
+            env=env,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, clone_err = await clone.communicate()
+        if clone.returncode != 0:
+            logger.warning(
+                "git clone repo sumber '%s' gagal: %s",
+                source_ref,
+                clone_err.decode(errors="ignore")[-200:],
+            )
+            return False
+        push = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            str(workdir / "src.git"),
+            "push",
+            "--mirror",
+            f"https://github.com/{dest_ref}.git",
+            env=env,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, push_err = await push.communicate()
+        if push.returncode != 0:
+            logger.warning(
+                "git push mirror ke '%s' gagal: %s",
+                dest_ref,
+                push_err.decode(errors="ignore")[-200:],
+            )
+            return False
+        return True
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 async def github_add_collaborator(
@@ -263,8 +456,66 @@ def portainer_token() -> str:
     )
 
 
+def portainer_verify_tls() -> bool:
+    """Verifikasi sertifikat TLS Portainer.
+
+    Portainer di 75.75.75.52:9444 memakai sertifikat self-signed, jadi
+    verifikasi standar gagal. Nilai ini bisa dimatikan lewat setting
+    `deploy.portainer.verify_tls`.
+    """
+    raw = get_runtime_value(
+        "deploy.portainer.verify_tls", settings.DEPLOY_PORTAINER_VERIFY_TLS
+    )
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() not in ("0", "false", "no", "off", "")
+
+
 def portainer_configured() -> bool:
     return bool(portainer_url() and portainer_token())
+
+
+async def portainer_list_endpoints() -> list[dict]:
+    """Daftar environment (endpoint) yang terdaftar di Portainer.
+
+    Dipakai admin UI untuk memilih target deployment — tiap environment
+    punya tipe (standalone/swarm) dan status konektivitas.
+    """
+    if not portainer_configured():
+        return []
+    try:
+        async with httpx.AsyncClient(
+            timeout=15.0, verify=portainer_verify_tls()
+        ) as client:
+            res = await client.get(
+                f"{portainer_url().rstrip('/')}/api/endpoints",
+                headers={"X-API-Key": portainer_token()},
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("Gagal membaca daftar endpoint Portainer: %s", exc)
+        return []
+    if res.status_code != 200:
+        logger.warning(
+            "Portainer /api/endpoints membalas HTTP %s — %s",
+            res.status_code,
+            res.text[:200],
+        )
+        return []
+    out: list[dict] = []
+    for item in res.json() or []:
+        snapshots = item.get("Snapshots") or []
+        swarm = bool(snapshots and snapshots[0].get("Swarm"))
+        out.append(
+            {
+                "id": item.get("Id"),
+                "name": item.get("Name") or "",
+                "type": "swarm" if swarm else "standalone",
+                "status": item.get("Status"),
+                "url": item.get("URL") or "",
+            }
+        )
+    out.sort(key=lambda item: item["id"] or 0)
+    return out
 
 
 async def portainer_deploy_stack(
@@ -287,26 +538,36 @@ async def portainer_deploy_stack(
             "Portainer: endpoint target belum dikonfigurasi "
             "(isi di Admin UI → App Deployment → Konfigurasi)"
         )
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        res = await client.post(
-            f"{portainer_url().rstrip('/')}/api/stacks",
-            params={"type": 2, "method": "string", "endpointId": endpoint_id},
-            json={
-                "Name": stack_name,
-                "StackFileContent": compose_content,
-                "Env": [{"name": k, "value": v} for k, v in env.items()],
-            },
-            headers={"X-API-Key": portainer_token()},
-        )
+    # Portainer 2.33 memakai endpoint `POST /api/stacks/create/standalone/string`
+    # dengan field payload lowercase. Endpoint lama `POST /api/stacks` sudah
+    # dibalas 405.
+    try:
+        async with httpx.AsyncClient(
+            timeout=30.0, verify=portainer_verify_tls()
+        ) as client:
+            res = await client.post(
+                f"{portainer_url().rstrip('/')}/api/stacks/create/standalone/string",
+                params={"endpointId": endpoint_id},
+                json={
+                    "name": stack_name,
+                    "stackFileContent": compose_content,
+                    "env": [{"name": k, "value": v} for k, v in env.items()],
+                },
+                headers={"X-API-Key": portainer_token()},
+            )
+    except httpx.HTTPError as exc:
+        return _failed(f"Portainer tidak bisa dihubungi: {exc}")
     if res.status_code in (200, 201):
         return IntegrationResult(True, False, str(res.json().get("Id", "")))
-    return _failed(f"Portainer: HTTP {res.status_code} — {res.text[:200]}")
+    return _failed(f"Portainer: HTTP {res.status_code} — {res.text[:300]}")
 
 
 async def portainer_stop_stack(*, stack_id: str) -> IntegrationResult:
     if not portainer_configured():
         return _simulated("portainer", f"Stack '{stack_id}' akan dihentikan (simulasi)")
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=30.0, verify=portainer_verify_tls()
+    ) as client:
         res = await client.post(
             f"{portainer_url().rstrip('/')}/api/stacks/{stack_id}/stop",
             headers={"X-API-Key": portainer_token()},

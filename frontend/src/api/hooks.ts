@@ -75,6 +75,7 @@ import {
   type DeploymentMeta,
   type DeploymentProject,
   type DeploymentUserSearchResult,
+  type PortainerEndpoint,
   type ProjectCredentials,
   type Stage1Payload,
   type Stage1UpdatePayload,
@@ -927,6 +928,7 @@ export const qkDeployments = {
   extensions: (id: string) => ["deployments", "extensions", id] as const,
   integrations: ["deployments", "integrations"] as const,
   config: ["deployments", "config"] as const,
+  portainerEndpoints: ["deployments", "portainer-endpoints"] as const,
   credentials: (id: string) => ["deployments", "credentials", id] as const,
   userSearch: (q: string, role: string) =>
     ["deployments", "user-search", q, role] as const,
@@ -1072,6 +1074,16 @@ export function useDeploymentConfig(enabled = false) {
   return useQuery<DeploymentConfig>({
     queryKey: qkDeployments.config,
     queryFn: () => deploymentService.config(),
+    enabled,
+    staleTime: 60_000,
+  })
+}
+
+/** Daftar environment Portainer — dipakai dropdown target deployment. */
+export function usePortainerEndpoints(enabled = false) {
+  return useQuery<PortainerEndpoint[]>({
+    queryKey: qkDeployments.portainerEndpoints,
+    queryFn: () => deploymentService.portainerEndpoints(),
     enabled,
     staleTime: 60_000,
   })

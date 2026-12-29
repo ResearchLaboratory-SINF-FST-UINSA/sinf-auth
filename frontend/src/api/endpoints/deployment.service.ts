@@ -25,6 +25,15 @@ import { BACKEND_CONFIG } from "../config"
 // ======================================================================
 
 export type DeployTarget = "portainer" | "vm"
+
+/** Environment Portainer yang bisa jadi target deployment. */
+export interface PortainerEndpoint {
+  id: number
+  name: string
+  type: "standalone" | "swarm"
+  status: number | null
+  url: string
+}
 export type SecretDelivery = "env" | "docker_file"
 export type VmAuthType = "password" | "ssh_key"
 
@@ -40,7 +49,11 @@ export interface DeploymentConfig {
     configured: boolean
   }
   db: { url_configured: boolean; admin_url_configured: boolean }
-  portainer: { endpoint_id: number | null }
+  portainer: {
+    endpoint_id: number | null
+    url: string
+    verify_tls: boolean
+  }
   docker_secret: { dir: string }
   target: DeployTarget
   secret_delivery: SecretDelivery
@@ -59,6 +72,8 @@ export interface DeploymentConfigPayload {
   "deploy.db.url"?: string
   "deploy.db.admin_url"?: string
   "deploy.portainer.endpoint_id"?: number
+  "deploy.portainer.url"?: string
+  "deploy.portainer.verify_tls"?: string
   "deploy.docker_secret.dir"?: string
   "deploy.secret_delivery"?: SecretDelivery
 }
@@ -228,6 +243,7 @@ export interface DeploymentProject {
   icon_url?: string | null
   host?: string | null
   host_port?: number | null
+  portainer_endpoint_id?: number | null
   tunnel_status: string
   cors_origins: string[]
 
@@ -368,6 +384,7 @@ export interface Stage2Payload {
   custom_domain?: string | null
   icon_url?: string | null
   cors_origins: string[]
+  portainer_endpoint_id?: number | null
   services: ServiceInput[]
   env_private: EnvInput[]
   env_system: EnvInput[]
@@ -702,6 +719,13 @@ export const deploymentService = {
       payload,
     )
     return data
+  },
+
+  async portainerEndpoints(): Promise<PortainerEndpoint[]> {
+    const { data } = await api.get<{ endpoints: PortainerEndpoint[] }>(
+      BACKEND_CONFIG.paths.deployments.adminPortainerEndpoints,
+    )
+    return data.endpoints
   },
 
   async integrations(): Promise<Record<string, boolean>> {

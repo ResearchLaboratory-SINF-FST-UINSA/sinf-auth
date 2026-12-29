@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     DEPLOY_GITHUB_TOKEN: str = ""
     DEPLOY_PORTAINER_URL: str = ""
     DEPLOY_PORTAINER_TOKEN: str = ""
+    # Portainer 75.75.75.52:9444 memakai sertifikat self-signed, jadi
+    # verifikasi TLS harus dimatikan secara eksplisit.
+    DEPLOY_PORTAINER_VERIFY_TLS: bool = False
     DEPLOY_CLOUDFLARE_ZONE_ID: str = ""
     DEPLOY_CLOUDFLARE_TOKEN: str = ""
     # Direktori tempat secret aplikasi ditulis sebagai file Docker secret.

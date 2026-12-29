@@ -42,6 +42,7 @@ import {
   useDeleteProject,
   useDeployProject,
   useIntegrationStatus,
+  usePortainerEndpoints,
   useProvisionProjectResources,
   useSyncDeploymentApp,
   useRejectDeployment,
@@ -67,6 +68,13 @@ function errorMessage(error: unknown): string {
 
 export default function AdminDeploymentPage() {
   const { data: projects } = useDeployments()
+  const { data: portainerEndpoints } = usePortainerEndpoints(true)
+
+  const environmentLabel = (endpointId?: number | null): string => {
+    if (!endpointId) return "default admin"
+    const found = (portainerEndpoints ?? []).find((ep) => ep.id === endpointId)
+    return found ? `${found.id} | ${found.name} (${found.type})` : `id ${endpointId}`
+  }
   const { data: integrations } = useIntegrationStatus(true)
 
   const deploy = useDeployProject()
@@ -387,6 +395,9 @@ export default function AdminDeploymentPage() {
                   db: {p.db_name ?? "-"}
                   {" · "}
                   bucket: {p.bucket_name ?? "-"}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  Environment: {environmentLabel(p.portainer_endpoint_id)}
                 </p>
               </div>
               <Button

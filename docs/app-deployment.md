@@ -280,6 +280,23 @@ Setujui tidak terasa lambat:
 Frontend menampilkan status `Menyiapkan Resource` dan melakukan polling
 setiap 5 detik sampai status berubah.
 
+### Pemulihan proyek macet
+
+Provisioning berjalan sebagai background task di proses web. Agar proyek
+tidak menggantung selamanya di status "Menyiapkan Resource":
+
+- Task dibatasi waktu 10 menit (`PROVISIONING_TIMEOUT_SECONDS`). Lewat
+  batas → proyek dikembalikan ke status `pending_approval` beserta audit
+  `provision_failed`.
+- Kegagalan task dikembalikan ke antrean persetujuan memakai **sesi DB
+  baru** — sesi lama bisa saja sudah rusak sehingga tidak bisa menulis.
+- Relasi proyek (`members`, `supervisors`, `services`, `env_vars`) dimuat
+  otomatis (`lazy="selectin"`), jadi tidak ada lazy load yang gagal di
+  dalam coroutine async.
+- Admin bisa menjalankan ulang provisioning lewat tombol **Provision ulang**
+  di panel admin — proyek berstatus `provisioning` otomatis dikembalikan
+  ke antrean persetujuan lalu diprovisioning ulang.
+
 ## Provisioning resource (Repo Ready)
 
 PRD bagian 7: setelah tahap 1 disetujui, sistem membuat **repo, database,

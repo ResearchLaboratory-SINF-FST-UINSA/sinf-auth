@@ -67,6 +67,22 @@ async def integration_status(
     return integrations.integration_status()
 
 
+@admin_router.get("/portainer-endpoints")
+async def portainer_endpoints(
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Daftar environment (endpoint) yang tersedia di Portainer.
+
+    Admin pilih environment tujuan dari daftar ini — tiap environment
+    punya tipe (standalone / swarm) dan status konektivitas.
+    """
+    if not is_admin(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Akses ditolak"
+        )
+    return {"endpoints": await integrations.portainer_list_endpoints()}
+
+
 # ======================================================================
 # Aksi lifecycle (deploy / suspend / archive / always-active)
 # ======================================================================
@@ -96,7 +112,12 @@ async def deploy_project(
     try:
         await service.deploy(project, actor_id=user.id)
     except DeploymentError as exc:
-        await db.rollback()
+        # Jangan rollback: run berstatus "failed" + audit deploy_failed
+        # harus tersimpan supaya pesan gagalnya bisa dibaca admin.
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc

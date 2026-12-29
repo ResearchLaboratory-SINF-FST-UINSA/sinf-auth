@@ -31,6 +31,8 @@ KEY_VM_PRIVATE_KEY = "deploy.vm.private_key"
 KEY_DB_URL = "deploy.db.url"
 KEY_DB_ADMIN_URL = "deploy.db.admin_url"
 KEY_PORTAINER_ENDPOINT = "deploy.portainer.endpoint_id"
+KEY_PORTAINER_URL = "deploy.portainer.url"
+KEY_PORTAINER_VERIFY_TLS = "deploy.portainer.verify_tls"
 KEY_SECRET_DIR = "deploy.docker_secret.dir"
 KEY_TARGET = "deploy.target"
 KEY_SECRET_DELIVERY = "deploy.secret_delivery"
@@ -78,6 +80,18 @@ SPEC: dict[str, tuple[str, bool, str, object]] = {
         "",
     ),
     KEY_PORTAINER_ENDPOINT: ("number", False, "Endpoint Portainer target", 0),
+    KEY_PORTAINER_URL: (
+        "string",
+        False,
+        "URL API Portainer",
+        "https://75.75.75.52:9444",
+    ),
+    KEY_PORTAINER_VERIFY_TLS: (
+        "string",
+        False,
+        "Verifikasi sertifikat TLS Portainer (true | false)",
+        "false",
+    ),
     KEY_SECRET_DIR: ("string", False, "Direktori file Docker secret", "/opt/sinf-secrets"),
     KEY_TARGET: ("string", False, "Target deployment (portainer | vm)", TARGET_PORTAINER),
     KEY_SECRET_DELIVERY: (
@@ -102,6 +116,8 @@ class DeployConfig:
     db_url: str | None = None
     db_admin_url: str | None = None
     portainer_endpoint_id: int | None = None
+    portainer_url: str = ""
+    portainer_verify_tls: bool = False
     docker_secret_dir: str = "/opt/sinf-secrets"
     target: str = TARGET_PORTAINER
     secret_delivery: str = DELIVERY_ENV
@@ -148,6 +164,16 @@ async def load_config(db: AsyncSession) -> DeployConfig:
     except (TypeError, ValueError):
         endpoint_id = None
 
+    portainer_url = str(await _read(db, KEY_PORTAINER_URL) or "")
+    verify_raw = await _read(db, KEY_PORTAINER_VERIFY_TLS)
+    verify_tls = str(verify_raw).strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+        "",
+    )
+
     secret_dir = str(await _read(db, KEY_SECRET_DIR) or SPEC[KEY_SECRET_DIR][3])
 
     target = str(await _read(db, KEY_TARGET) or TARGET_PORTAINER)
@@ -168,6 +194,8 @@ async def load_config(db: AsyncSession) -> DeployConfig:
         db_url=db_url,
         db_admin_url=db_admin_url,
         portainer_endpoint_id=endpoint_id,
+        portainer_url=portainer_url,
+        portainer_verify_tls=verify_tls,
         docker_secret_dir=secret_dir,
         target=target,
         secret_delivery=delivery,
@@ -219,7 +247,11 @@ def to_public(config: DeployConfig) -> dict:
             "url_configured": bool(config.db_url),
             "admin_url_configured": bool(config.db_admin_url),
         },
-        "portainer": {"endpoint_id": config.portainer_endpoint_id},
+        "portainer": {
+            "endpoint_id": config.portainer_endpoint_id,
+            "url": config.portainer_url,
+            "verify_tls": config.portainer_verify_tls,
+        },
         "docker_secret": {"dir": config.docker_secret_dir},
         "target": config.target,
         "secret_delivery": config.secret_delivery,

@@ -214,6 +214,7 @@ class Stage2Payload(BaseModel):
     custom_domain: str | None = None
     icon_url: str | None = None
     cors_origins: list[str] = Field(default_factory=list)
+    portainer_endpoint_id: int | None = None
     services: list[ServiceInput] = Field(default_factory=list)
     env_private: list[EnvInput] = Field(default_factory=list)
     env_system: list[EnvInput] = Field(default_factory=list)
@@ -432,6 +433,7 @@ class ProjectOut(BaseModel):
     icon_url: str | None = None
     host: str | None = None
     host_port: int | None = None
+    portainer_endpoint_id: int | None = None
     tunnel_status: str
     cors_origins: list[str]
 

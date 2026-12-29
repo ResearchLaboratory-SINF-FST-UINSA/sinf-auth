@@ -40,7 +40,7 @@ def deployment_host(config) -> str:
 
     if config.target == TARGET_VM and config.vm_host:
         return config.vm_host
-    url = (settings.DEPLOY_PORTAINER_URL or "").strip()
+    url = (config.portainer_url or settings.DEPLOY_PORTAINER_URL or "").strip()
     if url:
         raw = url.split("://", 1)[-1]
         raw = raw.split("/", 1)[0]

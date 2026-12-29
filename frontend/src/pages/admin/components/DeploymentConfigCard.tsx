@@ -26,7 +26,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { useDeploymentConfig, useUpdateDeploymentConfig } from "@/api/hooks"
+import {
+  useDeploymentConfig,
+  usePortainerEndpoints,
+  useUpdateDeploymentConfig,
+} from "@/api/hooks"
 import type {
   DeployTarget,
   DeploymentConfigPayload,
@@ -41,6 +45,8 @@ function errorMessage(error: unknown): string {
 
 export default function DeploymentConfigCard() {
   const { data: config, isLoading } = useDeploymentConfig(true)
+  const { data: endpoints, isLoading: loadingEndpoints } =
+    usePortainerEndpoints(true)
   const save = useUpdateDeploymentConfig()
 
   const [target, setTarget] = useState<DeployTarget>("portainer")
@@ -53,6 +59,8 @@ export default function DeploymentConfigCard() {
   const [dbUrl, setDbUrl] = useState("")
   const [dbAdminUrl, setDbAdminUrl] = useState("")
   const [endpointId, setEndpointId] = useState("")
+  const [portainerUrl, setPortainerUrl] = useState("")
+  const [verifyTls, setVerifyTls] = useState(false)
   const [secretDir, setSecretDir] = useState("/opt/sinf-secrets")
   const [delivery, setDelivery] = useState<SecretDelivery>("env")
   const [error, setError] = useState<string | null>(null)
@@ -68,6 +76,8 @@ export default function DeploymentConfigCard() {
     setEndpointId(
       config.portainer.endpoint_id === null ? "" : String(config.portainer.endpoint_id),
     )
+    setPortainerUrl(config.portainer.url ?? "")
+    setVerifyTls(Boolean(config.portainer.verify_tls))
     setSecretDir(config.docker_secret.dir)
     setDelivery(config.secret_delivery)
   }, [config])
@@ -82,6 +92,8 @@ export default function DeploymentConfigCard() {
       "deploy.vm.username": username,
       "deploy.vm.auth_type": authType,
       "deploy.portainer.endpoint_id": Number(endpointId) || 0,
+      "deploy.portainer.url": portainerUrl.trim(),
+      "deploy.portainer.verify_tls": verifyTls ? "true" : "false",
       "deploy.docker_secret.dir": secretDir,
       "deploy.secret_delivery": delivery,
     }
@@ -385,21 +397,70 @@ export default function DeploymentConfigCard() {
           </p>
         </div>
 
+        <div className="space-y-2 rounded-lg border border-border/60 p-4">
+          <div className="flex items-center gap-2">
+            <Label htmlFor="cfg-endpoint">Environment Portainer target</Label>
+            {loadingEndpoints ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+            ) : (
+              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                {endpoints?.length ?? 0} environment
+              </Badge>
+            )}
+          </div>
+          <select
+            id="cfg-endpoint"
+            value={endpointId}
+            onChange={(e) => setEndpointId(e.target.value)}
+            disabled={loadingEndpoints}
+            className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+          >
+            <option value="">— belum dipilih —</option>
+            {(endpoints ?? []).map((ep) => (
+              <option key={ep.id} value={ep.id}>
+                {ep.id} | {ep.name} ({ep.type})
+                {ep.status === 1 ? "" : ep.status === 2 ? " — swarm" : " — offline"}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Environment default untuk semua stack yang tidak memilih sendiri.
+            Tiap proyek juga bisa memilih environment sendiri di tahap 2.
+          </p>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="cfg-endpoint">Endpoint Portainer</Label>
+            <Label htmlFor="cfg-portainer-url">URL API Portainer</Label>
             <Input
-              id="cfg-endpoint"
-              value={endpointId}
-              inputMode="numeric"
-              onChange={(e) => setEndpointId(e.target.value)}
-              placeholder="13"
+              id="cfg-portainer-url"
+              value={portainerUrl}
+              onChange={(e) => setPortainerUrl(e.target.value)}
+              placeholder="https://75.75.75.52:9444"
             />
             <p className="text-xs text-muted-foreground">
-              Id endpoint di Portainer (13 = 75.75.75.53, 15 = 75.75.75.73).
-              Wajib untuk target Portainer.
+              Host Portainer yang dipakai sistem untuk mengirim stack.
             </p>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="cfg-verify-tls">Verifikasi sertifikat TLS</Label>
+            <select
+              id="cfg-verify-tls"
+              value={verifyTls ? "true" : "false"}
+              onChange={(e) => setVerifyTls(e.target.value === "true")}
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <option value="false">Tidak (sertifikat self-signed)</option>
+              <option value="true">Ya (sertifikat resmi)</option>
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Portainer 75.75.75.52:9444 memakai sertifikat self-signed —
+              matikan verifikasi TLS.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="cfg-secret-dir">Direktori Docker secret</Label>
             <Input

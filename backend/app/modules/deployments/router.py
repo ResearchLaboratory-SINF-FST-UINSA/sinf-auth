@@ -229,6 +229,7 @@ async def _project_out(
         icon_url=project.icon_url,
         host=project.host,
         host_port=project.host_port,
+        portainer_endpoint_id=project.portainer_endpoint_id,
         tunnel_status=project.tunnel_status,
         cors_origins=project.cors_origins or [],
         demo_username=project.demo_username,

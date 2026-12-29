@@ -137,6 +137,7 @@ export const BACKEND_CONFIG = {
       adminAlwaysActive: (id: string) =>
         `/admin/deployments/${id}/always-active`,
       adminIntegrations: "/admin/deployments/integrations",
+      adminPortainerEndpoints: "/admin/deployments/portainer-endpoints",
       adminCourseCodes: "/admin/deployments/course-codes",
       adminCourseCodesImport: "/admin/deployments/course-codes/import",
       adminConfig: "/admin/deployments/config",

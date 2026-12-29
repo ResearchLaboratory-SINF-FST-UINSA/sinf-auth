@@ -67,6 +67,11 @@ from app.modules.deployments.models import (
     DeploymentRun,
     PortAllocation,
 )
+# Model baris "service" ikut bernama DeploymentService — di modul ini nama itu
+# dipakai kelas service, jadi modelnya diimpor dengan alias lain.
+from app.modules.deployments.models import (
+    DeploymentService as DeploymentServiceModel,
+)
 from app.modules.users.health_service import parse_health_target, probe_health
 from app.modules.users.models import (
     ApplicationAllowedRole,
@@ -1046,6 +1051,10 @@ class DeploymentService:
         if "cors_origins" in payload:
             project.cors_origins = payload["cors_origins"] or []
 
+        if "portainer_endpoint_id" in payload:
+            raw = payload["portainer_endpoint_id"]
+            project.portainer_endpoint_id = int(raw) if raw else None
+
         if "subdomain" in payload and payload["subdomain"]:
             taken = await self._taken_subdomains(project.id)
             project.subdomain = validate_subdomain(payload["subdomain"], taken)
@@ -1089,12 +1098,21 @@ class DeploymentService:
     async def _replace_services(
         self, project: DeploymentProject, services: list[dict]
     ) -> None:
-        for existing in list(project.services):
-            await self.db.delete(existing)
+        # Service lama diambil lewat query eksplisit — accesses `project.services`
+        # akan memicu lazy load di luar greenlet (MissingGreenlet).
+        existing = (
+            await self.db.execute(
+                select(DeploymentServiceModel).where(
+                    DeploymentServiceModel.project_id == project.id
+                )
+            )
+        ).scalars().all()
+        for row in existing:
+            await self.db.delete(row)
         await self.db.flush()
         for svc in services:
             self.db.add(
-                DeploymentService(
+                DeploymentServiceModel(
                     project_id=project.id,
                     name=svc["name"],
                     display_name=svc.get("display_name") or svc["name"],
@@ -1125,6 +1143,15 @@ class DeploymentService:
         if not project.host_port:
             project.host_port = await self.allocate_port(project.id)
         project.status = STATUS_READY_TO_DEPLOY
+        # Ajukan ulang tidak boleh menumpuk approval pending — kalau ada,
+        # yang lama dibuang supaya persetujuan tetap tunggal.
+        await self.db.execute(
+            delete(DeploymentApproval).where(
+                DeploymentApproval.project_id == project.id,
+                DeploymentApproval.stage == 2,
+                DeploymentApproval.decision == "pending",
+            )
+        )
         self.db.add(
             DeploymentApproval(
                 project_id=project.id, stage=2, decision="pending", approver_id=None
@@ -1149,13 +1176,16 @@ class DeploymentService:
                 DeploymentApproval.decision == "pending",
             )
         )
-        approval = res.scalar_one_or_none()
-        if approval is None:
+        # `scalar_one_or_none` meledak kalau ada lebih dari satu baris
+        # pending — ambil semua dan proses sebagai satu.
+        approvals = res.scalars().all()
+        if not approvals:
             raise DeploymentError("Persetujuan tahap 2 sudah diproses")
-        approval.decision = "approved"
-        approval.approver_id = approver_id
-        approval.note = note
-        approval.decided_at = now_ts()
+        for approval in approvals:
+            approval.decision = "approved"
+            approval.approver_id = approver_id
+            approval.note = note
+            approval.decided_at = now_ts()
         await self.audit(
             project.id, "approval", "approve_stage2", approver_id, str(project.id)
         )
@@ -1279,7 +1309,10 @@ class DeploymentService:
                 stack_name=naming.stack_name_for(project.repo_name),
                 compose_content=compose,
                 env=env,
-                endpoint_id=config.portainer_endpoint_id,
+                endpoint_id=(
+                    project.portainer_endpoint_id
+                    or config.portainer_endpoint_id
+                ),
             )
         if not result.ok:
             run.status = "failed"

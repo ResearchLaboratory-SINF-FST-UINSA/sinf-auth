@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { SearchCombobox } from "@/components/ui/search-combobox"
-import { useRoles } from "@/api/hooks"
+import { usePortainerEndpoints, useRoles } from "@/api/hooks"
 import {
   Card,
   CardContent,
@@ -147,6 +147,10 @@ export function Stage2Form({
   const [corsOrigins, setCorsOrigins] = useState<string[]>(
     project?.cors_origins ?? [],
   )
+  const [endpointId, setEndpointId] = useState<string>(
+    project?.portainer_endpoint_id ? String(project.portainer_endpoint_id) : "",
+  )
+  const { data: portainerEndpoints } = usePortainerEndpoints(true)
   const [envPrivate, setEnvPrivate] = useState<
     { key: string; value: string }[]
   >([])
@@ -196,6 +200,7 @@ export function Stage2Form({
     custom_domain: customDomain.trim() || null,
     icon_url: iconUrl.trim() || null,
     cors_origins: corsOrigins.map((o) => o.trim()).filter(Boolean),
+    portainer_endpoint_id: endpointId ? Number(endpointId) : null,
     services,
     env_private: envPrivate.filter((e) => e.key.trim()),
     env_system: envSystem.filter((e) => e.key.trim()),
@@ -447,6 +452,27 @@ export function Stage2Form({
             <p className="text-[11px] text-muted-foreground">
               Ikon yang dipakai di daftar aplikasi portal — kolomnya sama
               dengan aplikasi yang didaftarkan manual oleh admin.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="s2-endpoint">Environment Portainer</Label>
+            <select
+              id="s2-endpoint"
+              value={endpointId}
+              onChange={(e) => setEndpointId(e.target.value)}
+              className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <option value="">Ikuti default admin</option>
+              {(portainerEndpoints ?? []).map((ep) => (
+                <option key={ep.id} value={ep.id}>
+                  {ep.id} | {ep.name} ({ep.type})
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-muted-foreground">
+              Environment tempat stack aplikasi ini dijalankan. Kosongkan untuk
+              memakai environment default yang diset admin.
             </p>
           </div>
 

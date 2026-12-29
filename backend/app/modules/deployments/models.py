@@ -230,6 +230,9 @@ class DeploymentProject(Base):
     host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     custom_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
     host_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: Id environment Portainer tujuan (standalone atau swarm). Kosong →
+    #: pakai default global dari konfigurasi deployment.
+    portainer_endpoint_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tunnel_status: Mapped[str] = mapped_column(
         String(30), nullable=False, default="none"
     )
