@@ -87,8 +87,9 @@ echo "==> Status container"
 docker compose -f "$COMPOSE_FILE" ps
 
 # --- health check -----------------------------------------------------------
-FE_PORT="${FE_PORT_PROD:-3009}"
-BE_PORT="${BE_PORT_PROD:-8002}"
+# Port diambil dari env yang sama dengan compose (sudah di-export di atas).
+FE_PORT="${FE_PORT:?FE_PORT wajib diisi}"
+BE_PORT="${BE_PORT:?BE_PORT wajib diisi}"
 
 echo "==> Health check (FE ${FE_PORT}, BE ${BE_PORT})"
 for _ in $(seq 1 30); do

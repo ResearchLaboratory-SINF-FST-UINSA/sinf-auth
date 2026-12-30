@@ -124,7 +124,7 @@ Akses aplikasi:
   Endpoint health backend ada di root `/health` (bukan `/api/health`) — diakses langsung ke backend.
 
 > **Catatan**: pada stack produksi BE memang di-publish ke host
-> (`BE_PORT_PROD`, default 8002) karena `api.sinflab.my.id` diakses lewat tunnel
+> (`BE_PORT`, default 8002) karena `api.sinflab.my.id` diakses lewat tunnel
 > Cloudflare. Pada deployment systemd/PM2 port yang dipakai 8001.
 
 ### Mode development (hot-reload)
@@ -235,12 +235,12 @@ browser user.
 
 ### 6.1 Frontend ↔ Backend
 
-- FE (nginx) mendengarkan di container port `FE_CONTAINER_PORT` (default 80),
-  dipublish ke host port `FE_PORT_PROD` (default **3009** untuk stack
-  produksi; **3008** untuk deployment systemd/PM2).
-- BE mendengarkan di container port `BACKEND_PORT` (default 8001), dipublish
-  ke host port `BE_PORT_PROD` (default **8002** untuk stack produksi;
-  **8001** untuk deployment systemd/PM2).
+- FE (nginx) mendengarkan di container port `FE_CONTAINER_PORT`, dipublish ke
+  host port `FE_PORT` (**3009** untuk stack produksi; **3008** untuk
+  deployment systemd/PM2).
+- BE mendengarkan di container port `BACKEND_PORT`, dipublish ke host port
+  `BE_PORT` (**8002** untuk stack produksi; **8001** untuk deployment
+  systemd/PM2).
 - FE & BE berada di docker network `sinf-net` (bridge). Service name
   `backend` adalah hostname internal yang dipakai nginx untuk
   `proxy_pass http://backend:${BACKEND_PORT};`.
@@ -248,26 +248,62 @@ browser user.
   `location /api/`, proxy ke `http://backend:8001/...` (perhatikan
   trailing slash — tanpa itu nginx akan rewrite path).
 
-> **Semua port bisa diubah lewat env, tidak ada yang dikunci di Dockerfile /
-> compose.** Kalau `BACKEND_PORT` diubah, nilai yang sama otomatis dipakai
-> oleh nginx (lewat env `BACKEND_PORT` di container frontend) karena
+> **Semua port berasal dari env file — compose tidak punya default port lagi.**
+> Kalau env file lupa diisi, compose menolak dengan pesan jelas
+> (`BE_PORT wajib diisi`), bukan diam-diam bind port yang salah.
+> Kalau `BACKEND_PORT` diubah, nilai yang sama otomatis dipakai oleh nginx
+> (lewat env `BACKEND_PORT` di container frontend) karena
 > `frontend/nginx.conf.template` di-render oleh `envsubst` saat container
-> start. `FE_CONTAINER_PORT` harus diubah **bersama** `FE_PORT_PROD` kalau
-> mau memindahkan port internal FE.
+> start.
 
 ### 6.1.1 Variabel port
 
-| Variabel          | Default | Arti                                              |
-|-------------------|---------|---------------------------------------------------|
-| `BE_PORT_PROD`    | 8002    | port backend publish ke host (stack produksi)        |
-| `BACKEND_PORT`    | 8001    | port backend di dalam container                   |
-| `FE_PORT_PROD`    | 3009    | port frontend publish ke host (stack produksi)      |
-| `GATEWAY_PROXY_PORT` | 8090 | port service proxy "SINF Gate" (gw.sinflab.my.id) |
-| `FE_CONTAINER_PORT` | 80    | port nginx di dalam container                     |
-| `BE_PORT_DEV`     | 8001    | port backend publish ke host (dev)                |
-| `FE_PORT_DEV`     | 3008    | port frontend publish ke host (dev)               |
-| `FE_PORT_STAGING` | 3009    | port frontend publish ke host (staging)            |
-| `BACKEND_PORT_STAGING` | 8002 | port backend di dalam container (staging)      |
+Nama variabelnya **sama di semua environment** — yang membedakan hanya env
+file yang dipakai. Ini yang dipakai `docker-compose.yml` (produksi) dan
+`docker-compose.dev.yml` (dev, sebagai overlay).
+
+| Variabel          | Nilai prod | Arti                                              |
+|-------------------|-----------|---------------------------------------------------|
+| `BE_PORT`         | 8002      | port backend publish ke host                     |
+| `BACKEND_PORT`    | 8001      | port backend di dalam container                  |
+| `FE_PORT`         | 3009      | port frontend publish ke host                    |
+| `FE_CONTAINER_PORT` | 80      | port nginx di dalam container                    |
+
+Nilai per environment:
+
+| Environment | Env file                    | BE_PORT | FE_PORT | BACKEND_PORT | FE_CONTAINER_PORT |
+|-------------|-----------------------------|---------|---------|--------------|-------------------|
+| Produksi    | `.env` (root)               | 8002    | 3009    | 8001         | 80                |
+| Dev         | `backend/.env.development`  | 8001    | 3008    | 8001         | 80                |
+| Staging     | `backend/.env.staging`      | —       | 3009    | 8002         | 80                |
+
+Staging punya variabel sendiri karena backend-nya jalan di container port
+8002 (bukan 8001) supaya bisa side-by-side dengan produksi:
+
+| Variabel             | Nilai | Arti                                        |
+|----------------------|-------|---------------------------------------------|
+| `BACKEND_PORT_STAGING` | 8002 | port backend di dalam container (staging) |
+| `FE_PORT_STAGING`    | 3009  | port frontend publish ke host (staging)     |
+
+Untuk environment lain, pilih env file saat memanggil compose:
+
+```bash
+docker compose --env-file backend/.env.development \
+  -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+> `docker-compose.dev.yml` memakai `!override` pada `ports`. Tanpa itu compose
+> **menyambung** list `ports` dari file base, sehingga BE ter-publish di dua
+> port sekaligus (port prod **dan** port dev) dan bentrok dengan container
+> produksi di host yang sama.
+
+### 6.1.2 Variabel port SINF Gate
+
+| Variabel          | Nilai | Arti                                          |
+|-------------------|-------|-----------------------------------------------|
+| `LISTEN_PORT`     | 8090  | port proxy utama (host network)               |
+| `RDP_WORKER_PORT` | 8091  | port worker RDP (loopback host)               |
+| `BACKEND_URL`     | —     | base URL backend (host + port publish-nya)    |
 
 ### 6.2 Backend ↔ layanan remote
 
@@ -540,12 +576,44 @@ Repo punya dua workflow di `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | PR & push ke `dev`/`main` | Validasi: import backend, `npm run lint` (non-blocking), `npm run build`, `docker compose config` untuk semua file compose |
 | `build.yml` | push ke `dev`/`main` + manual | Build image backend & frontend lalu push ke GitHub Container Registry |
+| `release.yml` | push ke `main` + manual | Rakit paket deploy untuk Portainer → GitHub Release + artifact |
 
 Image disimpan di `ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-auth-{backend,frontend}`:
 
 - `dev` — branch `dev`
 - `latest` — branch `main`
 - `sha-<commit>` — tag immutable per commit (paling aman untuk deploy)
+
+### 13.1 Repo SINF-GATE
+
+Repo proxy Remote Gateway terpisah: `ResearchLaboratory-SINF-FST-UINSA/SINF-GATE`.
+Punya workflow sendiri (`.github/workflows/build.yml`) yang build image
+`ghcr.io/researchlaboratory-sinf-fst-uinsa/sinf-gate` dengan tag yang sama
+(`dev` / `latest` / `sha-<commit>`).
+
+Compose untuk Portainer ada di repo itu: `docker-compose.portainer.yml`
+(versi `docker-compose.yml` di repo yang sama tetap dipakai untuk build lokal).
+
+### 13.2 Paket deploy (release.yml)
+
+`release.yml` merakit satu zip berisi semuanya:
+
+```
+sinf-deploy-<sha>.zip
+├── docker-compose.yml            # stack sinf-auth
+├── docker-compose.gate.yml       # stack SINF Gate
+├── portainer.env.example         # template env stack sinf-auth
+├── portainer.gate.env.example    # template env stack SINF Gate
+└── README-deploy.md              # langkah deploy di Portainer
+```
+
+Tersedia sebagai **artifact** workflow (unduh di halaman run) dan sebagai
+**asset GitHub Release** `deploy-<sha>`. Compose gate diambil dari repo
+SINF-GATE branch `main` (bisa diganti lewat input `gate_ref`).
+
+Format paket: **compose saja** — image ditarik dari GHCR, tidak ada image
+di-bundle di dalam zip. Advantage: paket kecil, dan rollback cukup ganti
+`IMAGE_TAG` di stack Portainer tanpa upload ulang file.
 
 Deploy **dilakukan manual** — file `docker-compose.yml` sengaja dibuat tanpa
 `env_file:` sehingga bisa dipakai dua tempat:
@@ -593,7 +661,7 @@ Konfigurasi GitHub yang dipakai workflow:
 - **Variable** `IMAGE_NAMESPACE` = `researchlaboratory-sinf-fst-uinsa` (namespace GHCR).
   Ganti nilainya kalau image mau disimpan di user/namespace lain.
 
-Port produksi diambil dari `.env` di root project: `FE_PORT_PROD=3009`, `BE_PORT_PROD=8002`.
+Port produksi diambil dari `.env` di root project: `FE_PORT=3009`, `BE_PORT=8002`.
 Stack produksi memakai container `sinf-auth-backend-prod` / `sinf-auth-frontend-prod`
 dan network `sinf-net-prod`, terpisah dari compose dev/staging.
 

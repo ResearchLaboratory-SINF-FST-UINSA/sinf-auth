@@ -22,18 +22,22 @@
 #
 # Variabel yang WAJIB diisi (compose akan menolak deploy dengan pesan jelas):
 #   DATABASE_URL, DATABASE_URL_SYNC, KEYCLOAK_CLIENT_SECRET,
-#   KEYCLOAK_ADMIN_CLIENT_SECRET, SMTP_USER, SMTP_PASS, SMTP_FROM_EMAIL
+#   KEYCLOAK_ADMIN_CLIENT_SECRET, SMTP_USER, SMTP_PASS, SMTP_FROM_EMAIL,
+#   GATEWAY_SECRET_KEY
 #
 # Image tag:
 #   - `latest`      → branch main
 #   - `dev`         → branch dev
 #   - `sha-<commit>` → tag immutable per commit (paling aman, untuk rollback)
 #
-# Port host & port container TIDAK dikunci di file ini — semuanya lewat env:
-#   BE_PORT_PROD      → port backend publish ke host   (default 8002)
-#   BACKEND_PORT      → port backend di dalam container (default 8001)
-#   FE_PORT_PROD      → port frontend publish ke host  (default 3009)
-#   FE_CONTAINER_PORT → port frontend di dalam container (default 80)
+# SEMUA port berasal dari environment variables — tidak ada angka port yang
+# ditulis di file ini. Env file tiap environment yang menentukan nilainya:
+#   BE_PORT         → port backend publish ke host
+#   BACKEND_PORT    → port backend di dalam container
+#   FE_PORT         → port frontend publish ke host
+#   FE_CONTAINER_PORT → port frontend di dalam container
+# Variabel di atas WAJIB diisi (tanpa default) → kalau env file lupa, compose
+# menolak dengan pesan jelas, bukan diam-diam bind port yang salah.
 # BACKEND_PORT juga diteruskan ke container frontend supaya reverse-proxy
 # nginx menunjuk ke port backend yang benar.
 #
@@ -58,8 +62,8 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-WARNING}"
       LOG_FORMAT: "${LOG_FORMAT:-json}"
       HOST: "0.0.0.0"
-      # Port internal container — env, bukan hardcoded.
-      PORT: "${BACKEND_PORT:-8001}"
+      # Port internal container — wajib dari env, bukan hardcoded.
+      PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
 
       # --- database (wajib) -----------------------------------------------
       DATABASE_URL: "${DATABASE_URL:?DATABASE_URL wajib diisi}"
@@ -107,10 +111,10 @@ services:
     # Publish ke host supaya api.sinflab.my.id bisa dijangkau (reverse-proxy
     # TLS / Cloudflare tunnel di host). Kedua sisi bisa diubah lewat env.
     ports:
-      - "${BE_PORT_PROD:-8002}:${BACKEND_PORT:-8001}"
+      - "${BE_PORT:?BE_PORT wajib diisi}:${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
 
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${BACKEND_PORT:-8001}/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${BACKEND_PORT:?BACKEND_PORT wajib diisi}/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -131,14 +135,14 @@ services:
 
     environment:
       # Port nginx listen di dalam container + port backend yang di-proxy.
-      FE_LISTEN_PORT: "${FE_CONTAINER_PORT:-80}"
-      BACKEND_PORT: "${BACKEND_PORT:-8001}"
+      FE_LISTEN_PORT: "${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
+      BACKEND_PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
 
     ports:
-      - "${FE_PORT_PROD:-3009}:${FE_CONTAINER_PORT:-80}"
+      - "${FE_PORT:?FE_PORT wajib diisi}:${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
 
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${FE_CONTAINER_PORT:-80}/healthz >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}/healthz >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

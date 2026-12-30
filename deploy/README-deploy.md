@@ -36,13 +36,20 @@ Paket ini berisi **dua stack** yang dideploy terpisah, karena topologinya berbed
 
 ### Nilai environment yang wajib diisi
 
-| Variabel | Sumber |
-|---|---|
-| `DATABASE_URL`, `DATABASE_URL_SYNC` | Postgres produksi (`postgresql+asyncpg://...`) |
-| `KEYCLOAK_CLIENT_SECRET` | Keycloak realm SINF-UINSA, client `sinf-web-client` |
-| `KEYCLOAK_ADMIN_CLIENT_SECRET` | Keycloak, client `sinf-web-admin` |
-| `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL` | Akun SMTP |
-| `GATEWAY_SECRET_KEY` | Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) |
+Semua port juga wajib diisi — compose tidak punya default port lagi, jadi kalau
+salah satu lupa, deploy ditolak dengan pesan jelas (`BE_PORT wajib diisi`).
+
+| Variabel | Nilai | Sumber |
+|---|---|---|
+| `BE_PORT` | 8002 | port backend publish ke host |
+| `BACKEND_PORT` | 8001 | port backend di dalam container |
+| `FE_PORT` | 3009 | port frontend publish ke host |
+| `FE_CONTAINER_PORT` | 80 | port nginx di dalam container |
+| `DATABASE_URL`, `DATABASE_URL_SYNC` | — | Postgres produksi (`postgresql+asyncpg://...`) |
+| `KEYCLOAK_CLIENT_SECRET` | — | Keycloak realm SINF-UINSA, client `sinf-web-client` |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | — | Keycloak, client `sinf-web-admin` |
+| `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL` | — | Akun SMTP |
+| `GATEWAY_SECRET_KEY` | — | Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) |
 
 `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `CORS_ORIGINS`, `SSO_REDIRECT_URI`,
 `FRONTEND_BASE_URL`, `GATEWAY_PROXY_BASE_URL` punya default yang sudah benar
