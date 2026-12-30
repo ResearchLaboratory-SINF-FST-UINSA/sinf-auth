@@ -64,6 +64,8 @@ services:
       HOST: "0.0.0.0"
       # Port internal container — wajib dari env, bukan hardcoded.
       PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
+      # Prefix route API (mis. /api atau /api/v1) — wajib dari env.
+      API_PREFIX: "${API_PREFIX:?API_PREFIX wajib diisi}"
 
       # --- database (wajib) -----------------------------------------------
       DATABASE_URL: "${DATABASE_URL:?DATABASE_URL wajib diisi}"
@@ -79,7 +81,7 @@ services:
       KEYCLOAK_ADMIN_CLIENT_SECRET: "${KEYCLOAK_ADMIN_CLIENT_SECRET:?KEYCLOAK_ADMIN_CLIENT_SECRET wajib diisi}"
 
       # --- sso -------------------------------------------------------------
-      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-https://api.sinflab.my.id/api/auth/sso/callback}"
+      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-https://api.sinflab.my.id${API_PREFIX:?API_PREFIX wajib diisi}/auth/sso/callback}"
       FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-https://sinflab.my.id}"
       CORS_ORIGINS: "${CORS_ORIGINS:-https://sinflab.my.id,https://notes.4212.my.id,https://api.sinflab.my.id}"
 
@@ -137,6 +139,8 @@ services:
       # Port nginx listen di dalam container + port backend yang di-proxy.
       FE_LISTEN_PORT: "${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
       BACKEND_PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
+      # Prefix route API — harus sama dengan backend & FE.
+      API_PREFIX: "${API_PREFIX:?API_PREFIX wajib diisi}"
 
     ports:
       - "${FE_PORT:?FE_PORT wajib diisi}:${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"

@@ -50,6 +50,7 @@ jobs:
           SMTP_USER=noreply@example.com
           SMTP_PASS=placeholder
           SMTP_FROM_EMAIL=noreply@example.com
+          API_PREFIX=/api
           EOF
           python -c "import app.main; print('backend import ok')"
 
@@ -80,7 +81,9 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_SINF_AUTH_API_URL: /api
+          # Origin kosong (same-origin) + prefix /api → baseURL "/api".
+          # Kalau URL diisi "/api" juga, hasilnya "/api/api" dan 404.
+          VITE_SINF_AUTH_API_URL: ""
           VITE_SINF_AUTH_API_PREFIX: /api
 
   compose:
@@ -96,6 +99,7 @@ jobs:
       SMTP_PASS: placeholder
       SMTP_FROM_EMAIL: noreply@example.com
       GATEWAY_SECRET_KEY: placeholder
+      API_PREFIX: "/api"
       # Port — compose tidak punya default lagi, semua wajib diisi.
       BE_PORT: "8002"
       BACKEND_PORT: "8001"

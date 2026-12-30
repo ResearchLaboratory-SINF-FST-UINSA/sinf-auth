@@ -208,13 +208,19 @@ override: `DATABASE_URL*` (butuh host DB sesuai topologi).
 
 ### 5.2 Frontend
 
-Frontend di dalam image sudah ter-build dengan `VITE_SINF_AUTH_API_URL=/api`
-dan `VITE_SINF_AUTH_API_PREFIX=/api` (lihat `docker-compose.yml` →
-`args:` di build frontend). Ini **path relatif** — browser akan request ke
-`{hostname}/api/*` dan nginx FE yang forward ke backend.
+Frontend dilayani nginx yang mem-proxy prefix API ke backend. Prefix itu
+mengikuti env `API_PREFIX` (§6.1.3) — **WAJIB diisi** dan nilainya harus
+sama dengan `API_PREFIX` di backend.
 
-Tidak ada env runtime yang perlu di-set di container FE; semua env Vite
-di-bake saat `docker build`.
+Semua env FE di-bake saat build (`VITE_SINF_AUTH_API_URL` kosong =
+same-origin, `VITE_SINF_AUTH_API_PREFIX=/api`), jadi browser request ke
+`{hostname}{API_PREFIX}/*` dan nginx FE yang forward ke backend.
+
+> **Jangan isi `VITE_SINF_AUTH_API_URL` dengan prefix yang sama.**
+> Kalau origin di-set `/api` dan prefix `/api`, hasilnya `/api/api` →
+> request 404 (route backend tidak ada). `buildBaseUrl()` di
+> `frontend/src/api/config.ts` sudah bisa meredam prefix dobel, tapi
+> lebih baik origin dikosongkan.
 
 Jika ingin build FE dengan URL absolut (mis. FE & BE beda hostname di
 public DNS), override saat build:
@@ -225,6 +231,12 @@ docker build \
   --build-arg VITE_SINF_AUTH_API_PREFIX=/api \
   -f frontend/Dockerfile frontend -t sinf-auth-frontend:latest
 ```
+
+> **Prefix tidak perlu rebuild.** Container FE menulis ulang
+> `/usr/share/nginx/html/runtime-config.js` dari env `API_PREFIX` tiap
+> start (`frontend/docker-entrypoint.d/25-runtime-config.sh`). Jadi
+> mengubah `API_PREFIX` di env cukup restart stack — image yang sama bisa
+> dipakai untuk prefix berbeda.
 
 Pastikan `CORS_ORIGINS` di BE memuat origin FE dan backend reachable dari
 browser user.
@@ -305,7 +317,49 @@ docker compose --env-file backend/.env.development \
 | `RDP_WORKER_PORT` | 8091  | port worker RDP (loopback host)               |
 | `BACKEND_URL`     | —     | base URL backend (host + port publish-nya)    |
 
-### 6.2 Backend ↔ layanan remote
+### 6.1.3 Prefix route API (`API_PREFIX`)
+
+| Variabel    | Nilai prod | Arti                                          |
+|-------------|-----------|-----------------------------------------------|
+| `API_PREFIX` | `/api`    | base path semua endpoint backend             |
+
+> **WAJIB diisi, tanpa default.** Kalau env file lupa, compose menolak
+> (`API_PREFIX wajib diisi`) dan backend refuse to boot
+> (`Value error, API_PREFIX wajib diisi, mis. /api atau /api/v1`).
+
+Prefix ini dipakai oleh **empat** pihak — semuanya harus sama persis:
+
+|_party_ | Dipakai untuk | Diatur di |
+|---------|---------------|-----------|
+| Backend | route FastAPI (`include_router(prefix=...)`) | `backend/app/core/config.py` |
+| Nginx FE | `location ${API_PREFIX}/` → proxy ke backend | `frontend/nginx.conf.template` |
+| Frontend | baseURL axios | `frontend/src/api/config.ts` (runtime config) |
+| SINF Gate | path tukar token (`/gateways/internal/session-*`) | `app/exchange.py` |
+
+### 6.1.4 Mengganti prefix ke `/api/v1`
+
+Nilai `/api` → `/api/v1` cukup dengan mengubah **satu** variabel env:
+
+```bash
+# .env (root) atau portainer.env
+API_PREFIX=/api/v1
+```
+
+Lalu restart stack. Yang **tidak boleh** lupa:
+
+1. **`SSO_REDIRECT_URI`** — harus ikut prefix baru, dan harus sama dengan
+   redirect URI yang terdaftar di Keycloak client:
+   ```
+   SSO_REDIRECT_URI=https://api.sinflab.my.id/api/v1/auth/sso/callback
+   ```
+2. **Stack SINF Gate** — env `API_PREFIX` di stack gate disamakan, kalau
+   tidak tukar token akan 404.
+
+> Router modul tidak lagi punya prefix hardcode. Semua route pakai
+> `f"{API_PREFIX}/..."`, jadi `/api` dan `/api/v1` menghasilkan jumlah path
+> yang sama persis (96 path).
+
+## 6.2 Backend ↔ layanan remote
 
 | Dari container BE | Tujuan                  | Env var                  |
 |-------------------|-------------------------|--------------------------|

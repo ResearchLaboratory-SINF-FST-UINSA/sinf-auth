@@ -53,6 +53,7 @@ services:
       APP_ENV: "${APP_ENV:-development}"
       HOST: "0.0.0.0"
       PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
+      API_PREFIX: "${API_PREFIX:?API_PREFIX wajib diisi}"
       LOG_LEVEL: "${LOG_LEVEL:-DEBUG}"
       LOG_FORMAT: "${LOG_FORMAT:-plain}"
       DEBUG: "${DEBUG:-True}"
@@ -113,7 +114,8 @@ services:
     environment:
       # Saat dev pakai Vite via host BE, override VITE URL ke localhost.
       VITE_SINF_AUTH_API_URL: "${VITE_SINF_AUTH_API_URL:-http://localhost:${BE_PORT:?BE_PORT wajib diisi}}"
-      VITE_SINF_AUTH_API_PREFIX: "${VITE_SINF_AUTH_API_PREFIX:-/api}"
+      # Prefix API ikut API_PREFIX backend (mis. /api atau /api/v1).
+      VITE_SINF_AUTH_API_PREFIX: "${VITE_SINF_AUTH_API_PREFIX:-${API_PREFIX:?API_PREFIX wajib diisi}}"
       FE_LISTEN_PORT: "${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
       BACKEND_PORT: "${BACKEND_PORT:?BACKEND_PORT wajib diisi}"
     ports: !override

@@ -39,6 +39,10 @@ from app.core.config import settings
 SSO_STATE_COOKIE = "sinf_sso_state"
 SSO_NEXT_COOKIE = "sinf_sso_next"
 
+# Path cookie dibatasi ke endpoint SSO saja. Ikut settings.API_PREFIX supaya
+# cookie tetap terkirim kalau prefix API diubah (mis. /api → /api/v1).
+SSO_COOKIE_PATH = f"{settings.API_PREFIX}/auth/sso"
+
 
 @dataclass(frozen=True)
 class SsoConfig:
@@ -70,7 +74,7 @@ def build_sso_config(request: Request | None = None) -> SsoConfig:
             request.headers.get("host") or request.url.netloc
         )
         if host:
-            redirect_uri = f"{scheme}://{host}/api/auth/sso/callback"
+            redirect_uri = f"{scheme}://{host}{SSO_COOKIE_PATH}/callback"
 
     frontend_base = settings.FRONTEND_BASE_URL
     if not frontend_base and request is not None:

@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     PORT: int = 8001
 
     # ------------------------------------------------------------------
+    # Prefix route API
+    # ------------------------------------------------------------------
+    # Base path semua endpoint backend, mis. "/api" atau "/api/v1".
+    # WAJIB diisi dari env — tidak ada default, supaya tidak diam-diam
+    # memakai prefix yang berbeda dari yang FE/ingress_expect.
+    API_PREFIX: str
+
+    # ------------------------------------------------------------------
     # Integrasi eksternal
     # ------------------------------------------------------------------
     DATABASE_URL: str
@@ -188,6 +196,21 @@ class Settings(BaseSettings):
         v = (v or "").strip().upper()
         if v not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
             raise ValueError(f"LOG_LEVEL tidak valid: {v!r}")
+        return v
+
+    @field_validator("API_PREFIX", mode="before")
+    @classmethod
+    def _normalize_api_prefix(cls, v: str | None) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError(
+                "API_PREFIX wajib diisi, mis. /api atau /api/v1"
+            )
+        if not v.startswith("/"):
+            v = "/" + v
+        # Buang slash di ujung supaya "/api/" dan "/api" sama.
+        while v.endswith("/") and len(v) > 1:
+            v = v[:-1]
         return v
 
     @field_validator("GATEWAY_SESSION_TTL_MINUTES", mode="before")

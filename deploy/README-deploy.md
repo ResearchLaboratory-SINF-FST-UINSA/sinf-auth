@@ -45,6 +45,7 @@ salah satu lupa, deploy ditolak dengan pesan jelas (`BE_PORT wajib diisi`).
 | `BACKEND_PORT` | 8001 | port backend di dalam container |
 | `FE_PORT` | 3009 | port frontend publish ke host |
 | `FE_CONTAINER_PORT` | 80 | port nginx di dalam container |
+| `API_PREFIX` | /api | prefix route API backend (bisa `/api/v1`) |
 | `DATABASE_URL`, `DATABASE_URL_SYNC` | — | Postgres produksi (`postgresql+asyncpg://...`) |
 | `KEYCLOAK_CLIENT_SECRET` | — | Keycloak realm SINF-UINSA, client `sinf-web-client` |
 | `KEYCLOAK_ADMIN_CLIENT_SECRET` | — | Keycloak, client `sinf-web-admin` |
@@ -54,6 +55,13 @@ salah satu lupa, deploy ditolak dengan pesan jelas (`BE_PORT wajib diisi`).
 `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `CORS_ORIGINS`, `SSO_REDIRECT_URI`,
 `FRONTEND_BASE_URL`, `GATEWAY_PROXY_BASE_URL` punya default yang sudah benar
 untuk produksi — biarkan kalau tidak berubah.
+
+> **`API_PREFIX` dipakai empat pihak sekaligus** — backend (route FastAPI),
+> nginx FE (location proxy), frontend (baseURL axios), dan stack SINF Gate
+> (path tukar token). Semuanya harus sama persis, kalau tidak request-nya
+> 404. Kalau diubah ke `/api/v1`, `SSO_REDIRECT_URI` harus ikut jadi
+> `https://api.sinflab.my.id/api/v1/auth/sso/callback` **dan** di-update juga
+> di Keycloak client.
 
 ### Migrasi database
 
@@ -83,6 +91,9 @@ curl -fsS http://127.0.0.1:8002/health    # backend (root /health)
      di stack sinf-auth. Kalau berbeda, tukar token ditolak (401/403).
    - `RDP_WORKER_TOKEN` → token bebas, tapi harus sama di dua service
      (proxy dan worker) — compose sudah menunjuk variabel yang sama.
+   - `API_PREFIX` → **harus identik** dengan `API_PREFIX` di stack sinf-auth.
+     Gate memanggil backend di `{API_PREFIX}/gateways/internal/session-*`;
+     kalau berbeda, tukar token akan 404.
 3. **Deploy**.
 
 ### Cek health

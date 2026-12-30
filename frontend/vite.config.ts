@@ -48,8 +48,13 @@ export default defineConfig(({ mode }) => {
       },
 
       proxy: {
-        '/api': {
-          target: env.VITE_API_TARGET || 'http://localhost:8080',
+        // Key = prefix route API (mis. "/api" atau "/api/v1"). Match by prefix,
+        // jadi "/api" juga mencakup "/api/v1/..." — path diteruskan utuh
+        // ke backend (tanpa rewrite).
+        [env.VITE_SINF_AUTH_API_PREFIX || '/api']: {
+          // Default backend dev = port 8001 (backend/.env PORT). Jangan pakai
+          // 8080 — port itu dipakai Coolify proxy di host ini.
+          target: env.VITE_API_TARGET || 'http://localhost:8001',
           changeOrigin: true,
           secure: false,
         },

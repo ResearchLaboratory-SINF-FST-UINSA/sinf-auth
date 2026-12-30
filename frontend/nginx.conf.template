@@ -3,14 +3,15 @@
 # -----------------------------------------------------------------------------
 # Bertanggung jawab untuk:
 #   1. Serve static SPA (Vite dist/) di root
-#   2. Reverse-proxy /api/* ke service `backend`
+#   2. Reverse-proxy <API_PREFIX>/* ke service `backend`
 #
 # File ini TEMPLATE: `envsubst` (entrypoint resmi nginx) mengganti variabel
 # di bawah dengan nilai environment container:
 #   ${FE_LISTEN_PORT} → port nginx listen di dalam container (default 80)
 #   ${BACKEND_PORT}  → port container backend (harus sama dengan PORT backend)
+#   ${API_PREFIX}    → prefix route API backend, mis. /api atau /api/v1
 # Variable nginx sendiri ($host, $uri, ...) TIDAK tersentuh karena
-# NGINX_ENVSUBST_FILTER membatasi substitusi hanya ke dua variabel di atas.
+# NGINX_ENVSUBST_FILTER membatasi substitusi hanya ke variabel di atas.
 # =============================================================================
 
 server {
@@ -56,7 +57,10 @@ server {
     # (frontend service), nginx forward ke backend:${BACKEND_PORT} (Docker
     # internal DNS). Backend tetep cek CORS_ORIGINS, jadi origin FE
     # (mis. http://localhost:3008) harus ada di sana.
-    location /api/ {
+    #
+    # ${API_PREFIX} = prefix yang sama dengan backend (wajib diisi di env).
+    # proxy_pass tanpa komponen path → URI asli diteruskan utuh ke backend.
+    location ${API_PREFIX}/ {
         proxy_pass http://backend:${BACKEND_PORT};
         proxy_http_version 1.1;
 
@@ -80,7 +84,7 @@ server {
     }
 
     # ===== SPA fallback =====
-    # Semua route non-file, non-/api/* → index.html agar React Router
+    # Semua route non-file, non-API → index.html agar React Router
     # bisa handle path client-side (mis. /dashboard, /role, /approvals).
     location / {
         try_files $uri $uri/ /index.html;

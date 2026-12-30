@@ -1,0 +1,10 @@
+// Di-generate otomatis saat container start oleh /docker-entrypoint.d/25-runtime-config.sh
+// (isi diambil dari env API_PREFIX). Jangan diedit manual — perubahan akan hilang
+// saat container restart.
+//
+// Prefix route API backend. Harus sama dengan API_PREFIX di backend (sinf-auth)
+// dan di nginx (location). Contoh: "/api" atau "/api/v1".
+window.__SINF_CONFIG__ = {
+  apiPrefix: "${API_PREFIX}",
+  apiOrigin: "${API_ORIGIN}",
+};

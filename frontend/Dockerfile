@@ -28,8 +28,12 @@ RUN npm ci --no-audit --no-fund
 # Vite membake VITE_* ke dalam bundle, jadi perlu di-set saat docker build
 # (atau gunakan docker-compose --build-arg). Contoh:
 #   docker build --build-arg VITE_SINF_AUTH_API_URL=/api .
-# Default aman: /api (relatif) → FE bicara lewat reverse-proxy nginx.
-ARG VITE_SINF_AUTH_API_URL=/api
+#
+# Default: origin KOSONG (same-origin) + prefix "/api" → baseURL "/api".
+# FE dilayani nginx yang mem-proxy /api → backend, jadi path relatif cukup.
+# Penting: jangan isi URL dengan prefix yang sama ("/api" + "/api") — itu
+# menghasilkan "/api/api" dan request-nya 404.
+ARG VITE_SINF_AUTH_API_URL=
 ARG VITE_SINF_AUTH_API_PREFIX=/api
 ENV VITE_SINF_AUTH_API_URL=${VITE_SINF_AUTH_API_URL} \
     VITE_SINF_AUTH_API_PREFIX=${VITE_SINF_AUTH_API_PREFIX}
@@ -53,7 +57,7 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # Konfigurasi nginx:
 #  - listen di ${FE_LISTEN_PORT} (default 80) di dalam container
 #  - serve SPA (try_files → index.html untuk client-side routing)
-#  - reverse-proxy /api → backend:${BACKEND_PORT} (service name = docker
+#  - reverse-proxy ${API_PREFIX} → backend:${BACKEND_PORT} (service name = docker
 #    compose service name; tidak perlu expose port backend ke host)
 #
 # `nginx.conf.template` diproses oleh entrypoint nginx (envsubst) saat container
@@ -61,10 +65,19 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # tetap utuh.
 ARG FE_LISTEN_PORT=80
 ARG BACKEND_PORT=8001
+ARG API_PREFIX=/api
 ENV FE_LISTEN_PORT=${FE_LISTEN_PORT} \
     BACKEND_PORT=${BACKEND_PORT} \
-    NGINX_ENVSUBST_FILTER="FE_LISTEN_PORT|BACKEND_PORT"
+    API_PREFIX=${API_PREFIX} \
+    NGINX_ENVSUBST_FILTER="FE_LISTEN_PORT|BACKEND_PORT|API_PREFIX"
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+
+# Runtime config untuk FE: prefix API diambil dari env container saat start
+# (bukan di-bake saat build), sehingga satu env API_PREFIX berlaku untuk
+# backend + nginx + FE sekaligus.
+COPY runtime-config.js.template /etc/nginx/runtime-config.js.template
+COPY docker-entrypoint.d/25-runtime-config.sh /docker-entrypoint.d/25-runtime-config.sh
+RUN chmod +x /docker-entrypoint.d/25-runtime-config.sh
 
 EXPOSE ${FE_LISTEN_PORT}
 

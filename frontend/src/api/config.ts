@@ -12,19 +12,47 @@
  *             GET|PUT /api/users/me/app-preferences
  *  - Portal:  GET /api/portal/apps, GET /api/portal/apps/health
  *
- * env (Vite):
+ * env (Vite, di-bake saat build):
  *  - VITE_SINF_AUTH_API_URL     → origin backend, mis. http://75.75.75.50:8001
  *  - VITE_SINF_AUTH_API_PREFIX  → base path, default "/api"
+ *
+ * env runtime (window.__SINF_CONFIG__, dari container nginx):
+ *  - apiPrefix / apiOrigin      → menimpa nilai di-bake, supaya prefix API
+ *                                  bisa diubah tanpa rebuild image.
  *
  * Mode multi-env: Vite otomatis load .env.<mode> sesuai --mode (dev/staging/prod).
  */
 
-const envUrl = import.meta.env.VITE_SINF_AUTH_API_URL?.trim()
-const envPrefix = import.meta.env.VITE_SINF_AUTH_API_PREFIX?.trim()
+declare global {
+  interface Window {
+    __SINF_CONFIG__?: {
+      apiPrefix?: string
+      apiOrigin?: string
+    }
+  }
+}
 
-// Origin kosong = same-origin: FE dilayani nginx yang mem-proxy /api ke
-// backend, jadi request cukup path relatif.
-const DEFAULT_ORIGIN = envUrl && envUrl.length > 0 ? envUrl.replace(/\/+$/, "") : ""
+const runtimeConfig = typeof window !== "undefined" ? window.__SINF_CONFIG__ : undefined
+
+// Nilai runtime hanya dipakai kalau tidak kosong — kalau kosong, prefix
+// di-bake yang dipakai (mis. saat development, tanpa nginx).
+const runtimeUrl = runtimeConfig?.apiOrigin?.trim()
+const runtimePrefix = runtimeConfig?.apiPrefix?.trim()
+
+const envUrl = (runtimeUrl || import.meta.env.VITE_SINF_AUTH_API_URL)?.trim()
+const envPrefix = (runtimePrefix || import.meta.env.VITE_SINF_AUTH_API_PREFIX)?.trim()
+
+// Origin:
+//   - undefined → variabel tidak ada sama sekali → fallback localhost (dev)
+//   - ""       → same-origin: FE dilayani nginx yang mem-proxy /api ke
+//                 backend, jadi request cukup path relatif
+//   - URL      → origin absolut (FE dan backend di host berbeda)
+const DEFAULT_ORIGIN =
+  envUrl === undefined
+    ? "http://localhost:8001"
+    : envUrl.length > 0
+      ? envUrl.replace(/\/+$/, "")
+      : ""
 
 const DEFAULT_PREFIX = envPrefix && envPrefix.length > 0 ? envPrefix : "/api"
 
@@ -35,7 +63,7 @@ const DEFAULT_PREFIX = envPrefix && envPrefix.length > 0 ? envPrefix : "/api"
  * (mis. origin="/api" + prefix="/api"), hasilnya harus "/api" — bukan
  * "/api/api" yang akan 404 karena backend tidak punya route /api/api/*.
  */
-function buildBaseUrl(origin: string, prefix: string): string {
+export function buildBaseUrl(origin: string, prefix: string): string {
   const p = prefix.length > 0 ? prefix.replace(/\/+$/, "") : ""
   if (p.length === 0) return origin.length > 0 ? origin : "/"
   if (origin.endsWith(p)) return origin

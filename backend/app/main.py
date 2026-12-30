@@ -130,13 +130,18 @@ async def health_check(db: AsyncSession = Depends(get_db)):
     return JSONResponse(status_code=http_code, content=health_status)
 
 
-app.include_router(admin_router)
-app.include_router(settings_public_router)
-app.include_router(gateways_router)
-app.include_router(gateways_admin_router)
-app.include_router(auth_router, prefix="/api/auth", tags=["Auth"])
-app.include_router(users_router, prefix="/api/users", tags=["Users"])
-app.include_router(users_management_router, prefix="/api/users", tags=["Users Management"])
-app.include_router(portal_router, prefix="/api/portal", tags=["Portal"])
-app.include_router(deployments_router, prefix="/api/deployments", tags=["Deployments"])
-app.include_router(deployments_admin_router, prefix="/api/admin/deployments", tags=["Admin Deployments"])
+# Prefix route API dari env (wajib diisi): mis. "/api" atau "/api/v1".
+# Semua router di-mount di bawah prefix ini, jadi mengubah env = mengubah
+# path API seluruh aplikasi tanpa menyentuh kode.
+API_PREFIX = settings.API_PREFIX
+
+app.include_router(admin_router, prefix=f"{API_PREFIX}/admin")
+app.include_router(settings_public_router, prefix=f"{API_PREFIX}/settings")
+app.include_router(gateways_router, prefix=f"{API_PREFIX}/gateways")
+app.include_router(gateways_admin_router, prefix=f"{API_PREFIX}/admin/gateways")
+app.include_router(auth_router, prefix=f"{API_PREFIX}/auth", tags=["Auth"])
+app.include_router(users_router, prefix=f"{API_PREFIX}/users", tags=["Users"])
+app.include_router(users_management_router, prefix=f"{API_PREFIX}/users", tags=["Users Management"])
+app.include_router(portal_router, prefix=f"{API_PREFIX}/portal", tags=["Portal"])
+app.include_router(deployments_router, prefix=f"{API_PREFIX}/deployments", tags=["Deployments"])
+app.include_router(deployments_admin_router, prefix=f"{API_PREFIX}/admin/deployments", tags=["Admin Deployments"])

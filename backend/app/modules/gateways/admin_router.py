@@ -32,7 +32,6 @@ from app.modules.gateways.service import GatewayError, GatewayService, session_u
 from app.modules.users.models import User
 
 router = APIRouter(
-    prefix="/api/admin/gateways",
     tags=["Admin Gateways"],
     dependencies=[Depends(require_sysadmin)],
 )

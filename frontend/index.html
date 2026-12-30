@@ -28,6 +28,11 @@
     <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
 
+    <!-- Config runtime (prefix API dari env container). Harus dimuat SEBELUM
+         bundle app — script module dieksekusi setelah HTML di-parse, jadi
+         script klasik di sini selalu jalan duluan. -->
+    <script src="/runtime-config.js"></script>
+
     <script>
       (function () {
         try {

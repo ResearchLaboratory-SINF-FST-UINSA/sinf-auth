@@ -21,8 +21,8 @@ from app.modules.admin.service import SettingsService, SettingsValidationError
 logger = get_logger(__name__)
 
 # Semua endpoint admin diproteksi Keycloak Authorization Services (UMA 2.0)
+# Prefix path tidak di sini — di-mount dari main.py memakai settings.API_PREFIX.
 router = APIRouter(
-    prefix="/api/admin",
     tags=["Admin Management"],
     dependencies=[Depends(require_permission("admin-panel", "access"))]
 )
@@ -395,7 +395,7 @@ async def delete_setting(setting_id: UUID, db: AsyncSession = Depends(get_db)):
 # (mis. site name, theme). Secret sama sekali tidak dikembalikan di sini.
 
 
-public_router = APIRouter(prefix="/api/settings", tags=["Settings (public)"])
+public_router = APIRouter(tags=["Settings (public)"])
 
 
 @public_router.get("/public")

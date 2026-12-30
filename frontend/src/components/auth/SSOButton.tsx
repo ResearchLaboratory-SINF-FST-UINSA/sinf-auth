@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button"
-import { BACKEND_CONFIG } from "@/api/config"
+import { BACKEND_CONFIG, buildBaseUrl } from "@/api/config"
 
 /**
  * `next` adalah path FE tujuan setelah SSO berhasil (default /dashboard).
@@ -13,15 +13,12 @@ type Props = {
 }
 
 function joinBaseUrl(): string {
-  // Gabung origin + prefix dengan smart join. Kalau origin == prefix
-  // (config FE yang pakai path relatif seperti "/api"), hasilnya cukup
-  // satu segment, sehingga tidak jadi "/api/api/auth/sso/login".
-  const origin = BACKEND_CONFIG.MAIN_API.origin
-  const prefix = BACKEND_CONFIG.MAIN_API.prefix
-  if (!origin || origin === prefix) return prefix
-  const cleanOrigin = origin.replace(/\/+$/, "")
-  const pathPrefix = prefix.startsWith("/") ? prefix : `/${prefix}`
-  return `${cleanOrigin}${pathPrefix}`
+  // Sama dengan baseURL axios — smart join supaya origin yang sudah
+  // berakhiran prefix tidak digandakan ("/api/api" → 404).
+  return buildBaseUrl(
+    BACKEND_CONFIG.MAIN_API.origin,
+    BACKEND_CONFIG.MAIN_API.prefix,
+  )
 }
 
 export default function SSOButton({ next = "/portal", className, label = "Masuk dengan SSO" }: Props) {

@@ -62,7 +62,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VITE_SINF_AUTH_API_URL=/api
+            VITE_SINF_AUTH_API_URL=
             VITE_SINF_AUTH_API_PREFIX=/api
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}

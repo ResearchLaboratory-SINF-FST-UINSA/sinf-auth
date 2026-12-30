@@ -44,7 +44,7 @@ from app.modules.gateways.service import (
 )
 from app.modules.users.models import User
 
-router = APIRouter(prefix="/api/gateways", tags=["Gateways"])
+router = APIRouter(tags=["Gateways"])
 
 
 # ======================================================================

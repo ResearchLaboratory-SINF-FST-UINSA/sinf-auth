@@ -35,6 +35,7 @@ services:
       APP_ENV: "${APP_ENV:-staging}"
       HOST: "0.0.0.0"
       PORT: "${BACKEND_PORT_STAGING:?BACKEND_PORT_STAGING wajib diisi}"
+      API_PREFIX: "${API_PREFIX:?API_PREFIX wajib diisi}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOG_FORMAT: "${LOG_FORMAT:-plain}"
       DEBUG: "${DEBUG:-False}"
@@ -86,6 +87,7 @@ services:
       MODE: "staging"
       FE_LISTEN_PORT: "${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
       BACKEND_PORT: "${BACKEND_PORT_STAGING:?BACKEND_PORT_STAGING wajib diisi}"
+      API_PREFIX: "${API_PREFIX:?API_PREFIX wajib diisi}"
     ports:
       - "${FE_PORT_STAGING:?FE_PORT_STAGING wajib diisi}:${FE_CONTAINER_PORT:?FE_CONTAINER_PORT wajib diisi}"
     networks:

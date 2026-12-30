@@ -19,6 +19,7 @@ from app.modules.auth.schemas import (
 )
 from app.modules.auth.service import AuthService
 from app.modules.auth.sso import (
+    SSO_COOKIE_PATH,
     SSO_NEXT_COOKIE,
     SSO_STATE_COOKIE,
     backchannel_logout,
@@ -322,7 +323,7 @@ async def sso_login(request: Request, next: str | None = None) -> RedirectRespon
         httponly=True,
         secure=not settings.is_development,
         samesite="lax",
-        path="/api/auth/sso",   # hanya terkirim ke endpoint SSO
+        path=SSO_COOKIE_PATH,   # hanya terkirim ke endpoint SSO
     )
     redirect.set_cookie(
         SSO_NEXT_COOKIE,
@@ -331,7 +332,7 @@ async def sso_login(request: Request, next: str | None = None) -> RedirectRespon
         httponly=True,
         secure=not settings.is_development,
         samesite="lax",
-        path="/api/auth/sso",
+        path=SSO_COOKIE_PATH,
     )
     logger.info("sso.login: redirecting user to Keycloak (next=%s)", next_url)
     return redirect
@@ -471,8 +472,8 @@ async def sso_callback(
 
     redirect = RedirectResponse(url=fe_url, status_code=302)
     # Bersihkan cookie state — sudah dipakai.
-    redirect.delete_cookie(SSO_STATE_COOKIE, path="/api/auth/sso")
-    redirect.delete_cookie(SSO_NEXT_COOKIE, path="/api/auth/sso")
+    redirect.delete_cookie(SSO_STATE_COOKIE, path=SSO_COOKIE_PATH)
+    redirect.delete_cookie(SSO_NEXT_COOKIE, path=SSO_COOKIE_PATH)
     logger.info("sso.callback: success, redirecting user to FE (next=%s)", next_url)
     return redirect
 
@@ -485,6 +486,6 @@ def _redirect_with_error(frontend_base: str, message: str, _allowed: list[str]) 
     from urllib.parse import quote_plus
     fe_url = f"{frontend_base}/login?sso_error={quote_plus(safe_msg)}"
     redirect = RedirectResponse(url=fe_url, status_code=302)
-    redirect.delete_cookie(SSO_STATE_COOKIE, path="/api/auth/sso")
-    redirect.delete_cookie(SSO_NEXT_COOKIE, path="/api/auth/sso")
+    redirect.delete_cookie(SSO_STATE_COOKIE, path=SSO_COOKIE_PATH)
+    redirect.delete_cookie(SSO_NEXT_COOKIE, path=SSO_COOKIE_PATH)
     return redirect
