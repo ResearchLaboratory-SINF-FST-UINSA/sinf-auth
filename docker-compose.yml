@@ -81,7 +81,10 @@ services:
       KEYCLOAK_ADMIN_CLIENT_SECRET: "${KEYCLOAK_ADMIN_CLIENT_SECRET:?KEYCLOAK_ADMIN_CLIENT_SECRET wajib diisi}"
 
       # --- sso -------------------------------------------------------------
-      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-https://api.sinflab.my.id${API_PREFIX:?API_PREFIX wajib diisi}/auth/sso/callback}"
+      # Default diturunkan dari API_PREFIX. Nested tanpa ":?" supaya error
+      # "variabel wajib" menunjuk API_PREFIX (yang wajib diisi) — bukan
+      # SSO_REDIRECT_URI yang cuma punya default.
+      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-https://api.sinflab.my.id${API_PREFIX}/auth/sso/callback}"
       FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-https://sinflab.my.id}"
       CORS_ORIGINS: "${CORS_ORIGINS:-https://sinflab.my.id,https://notes.4212.my.id,https://api.sinflab.my.id}"
 

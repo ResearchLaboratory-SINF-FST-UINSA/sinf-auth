@@ -87,14 +87,11 @@ echo "==> Status container"
 docker compose -f "$COMPOSE_FILE" ps
 
 # --- health check -----------------------------------------------------------
-# Port & prefix diambil dari env yang sama dengan compose (sudah di-export di
-# atas). Prefix API wajib, tanpa default — kalau lupa, compose sudah menolak
-# lebih dulu.
+# Port diambil dari env yang sama dengan compose (sudah di-export di atas).
 FE_PORT="${FE_PORT:?FE_PORT wajib diisi}"
 BE_PORT="${BE_PORT:?BE_PORT wajib diisi}"
-API_PREFIX="${API_PREFIX:?API_PREFIX wajib diisi}"
 
-echo "==> Health check (FE ${FE_PORT}, BE ${BE_PORT}, prefix ${API_PREFIX})"
+echo "==> Health check (FE ${FE_PORT}, BE ${BE_PORT})"
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${FE_PORT}/healthz" >/dev/null 2>&1; then
     break
@@ -103,5 +100,5 @@ for _ in $(seq 1 30); do
 done
 
 curl -fsS "http://127.0.0.1:${FE_PORT}/healthz" && echo " <- FE ok"
-curl -fsS "http://127.0.0.1:${FE_PORT}${API_PREFIX}/settings/public" && echo " <- API via FE ok"
+curl -fsS "http://127.0.0.1:${FE_PORT}/api/settings/public" && echo " <- API via FE ok"
 curl -fsS "http://127.0.0.1:${BE_PORT}/health" && echo " <- API direct ok"
