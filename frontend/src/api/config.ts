@@ -22,12 +22,27 @@
 const envUrl = import.meta.env.VITE_SINF_AUTH_API_URL?.trim()
 const envPrefix = import.meta.env.VITE_SINF_AUTH_API_PREFIX?.trim()
 
-// Fallback kalau env lupa di-set: pakai localhost agar developer tidak
-// langsung error blank — error jaringan akan muncul di request pertama.
-const DEFAULT_ORIGIN =
-  envUrl && envUrl.length > 0 ? envUrl.replace(/\/+$/, "") : "http://localhost:8001"
+// Origin kosong = same-origin: FE dilayani nginx yang mem-proxy /api ke
+// backend, jadi request cukup path relatif.
+const DEFAULT_ORIGIN = envUrl && envUrl.length > 0 ? envUrl.replace(/\/+$/, "") : ""
 
 const DEFAULT_PREFIX = envPrefix && envPrefix.length > 0 ? envPrefix : "/api"
+
+/**
+ * Gabung origin + prefix jadi baseURL axios.
+ *
+ * Prefix dobel dicek di sini: kalau origin sudah berakhiran prefix
+ * (mis. origin="/api" + prefix="/api"), hasilnya harus "/api" — bukan
+ * "/api/api" yang akan 404 karena backend tidak punya route /api/api/*.
+ */
+function buildBaseUrl(origin: string, prefix: string): string {
+  const p = prefix.length > 0 ? prefix.replace(/\/+$/, "") : ""
+  if (p.length === 0) return origin.length > 0 ? origin : "/"
+  if (origin.endsWith(p)) return origin
+  return `${origin}${p}`
+}
+
+export const API_BASE_URL = buildBaseUrl(DEFAULT_ORIGIN, DEFAULT_PREFIX)
 
 export const BACKEND_CONFIG = {
   MAIN_API: {
@@ -148,6 +163,3 @@ export const BACKEND_CONFIG = {
 } as const
 
 export type BackendConfig = typeof BACKEND_CONFIG
-
-/** Gabung origin + prefix jadi baseURL axios. */
-export const API_BASE_URL = `${BACKEND_CONFIG.MAIN_API.origin}${BACKEND_CONFIG.MAIN_API.prefix}`
