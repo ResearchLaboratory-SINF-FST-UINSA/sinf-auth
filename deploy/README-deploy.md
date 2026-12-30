@@ -94,7 +94,16 @@ curl -fsS http://127.0.0.1:8002/health    # backend (root /health)
    - `API_PREFIX` → **harus identik** dengan `API_PREFIX` di stack sinf-auth.
      Gate memanggil backend di `{API_PREFIX}/gateways/internal/session-*`;
      kalau berbeda, tukar token akan 404.
+   - `BACKEND_URL` → **pakai `http://127.0.0.1:8002` kalau kedua stack di
+     host yang sama.** Service `sinf-gate` jalan dengan `network_mode: host`,
+     jadi akses ke IP publik host sendiri masuk ke hairpin NAT yang diblokir
+     (timeout). Kalau backend ada di host lain, pakai IP host tersebut.
 3. **Deploy**.
+
+> **Jangan upload `docker-compose.yml` (yang lokal) ke stack gate.** File itu
+> punya `build:` sehingga Portainer mencoba build image dan gagal dengan
+> `compose build operation failed: listing workers for Build`. Pakai
+> `docker-compose.gate.yml` dari paket ini — image ditarik dari GHCR.
 
 ### Cek health
 
