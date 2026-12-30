@@ -1,0 +1,110 @@
+# =============================================================================
+# .github/workflows/release.yml — paket deploy untuk Portainer
+# -----------------------------------------------------------------------------
+# Image backend/frontend (sinf-auth) dan gate (sinf-gate) dibangun oleh
+# workflow build masing-masing repo lalu ditarik dari GHCR.
+#
+# Workflow ini HANYA merakit paket deploy:
+#   sinf-deploy-<sha>.zip
+#     ├── docker-compose.yml           → stack sinf-auth (backend + frontend)
+#     ├── docker-compose.gate.yml      → stack SINF Gate (proxy + worker RDP)
+#     ├── portainer.env.example        → template env stack sinf-auth
+#     ├── portainer.gate.env.example   → template env stack SINF Gate
+#     └── README-deploy.md             → langkah deploy di Portainer
+#
+# Tag image dikunci lewat env IMAGE_TAG di tiap stack (lihat template env),
+# jadi rollback cukup ganti satu baris — tidak perlu rebuild paket.
+#
+# Format paket: compose saja (image ditarik dari GHCR). Tidak ada image
+# di-bundle di dalam zip.
+# =============================================================================
+
+name: Release Deploy Package
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      gate_ref:
+        description: "Branch/tag SINF-GATE untuk compose gate (default: main)"
+        default: main
+
+permissions:
+  contents: write   # buat release + upload asset
+  packages: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GATE_REPO: ResearchLaboratory-SINF-FST-UINSA/SINF-GATE
+  GATE_REF: ${{ github.event.inputs.gate_ref || 'main' }}
+
+jobs:
+  package:
+    name: Assemble deploy package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch compose & template dari SINF-GATE
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/${GATE_REPO}/${GATE_REF}"
+          curl -fsSL "$base/docker-compose.portainer.yml"  -o /tmp/docker-compose.gate.yml
+          curl -fsSL "$base/portainer.env.example"         -o /tmp/portainer.gate.env.example
+          echo "fetched from ${GATE_REPO}@${GATE_REF}"
+
+      - name: Assemble package
+        run: |
+          set -euo pipefail
+          pkg="dist/sinf-deploy-${GITHUB_SHA}"
+          rm -rf dist
+          mkdir -p "$pkg"
+
+          cp docker-compose.yml            "$pkg/docker-compose.yml"
+          cp /tmp/docker-compose.gate.yml   "$pkg/docker-compose.gate.yml"
+          cp deploy/portainer.env.example   "$pkg/portainer.env.example"
+          cp /tmp/portainer.gate.env.example "$pkg/portainer.gate.env.example"
+          cp deploy/README-deploy.md        "$pkg/README-deploy.md"
+
+          cat > "$pkg/BUILD-INFO.txt" <<EOF
+          SINF One Gate — paket deploy
+          ============================================
+          Dipaketkan   : $(date -u '+%Y-%m-%d %H:%M UTC')
+          Commit auth  : ${GITHUB_SHA}
+          Branch auth  : ${GITHUB_REF_NAME}
+          Compose gate : ${GATE_REPO}@${GATE_REF}
+
+          Image (dari GHCR):
+            ghcr.io/<IMAGE_NAMESPACE>/sinf-auth-backend
+            ghcr.io/<IMAGE_NAMESPACE>/sinf-auth-frontend
+            ghcr.io/<IMAGE_NAMESPACE>/sinf-gate
+
+          Tag image dikunci lewat env IMAGE_TAG di masing-masing stack.
+          Cara pakai: baca README-deploy.md.
+          EOF
+
+          cd dist && zip -qr "../sinf-deploy-${GITHUB_SHA}.zip" "sinf-deploy-${GITHUB_SHA}"
+          cd ..
+          ls -lh "sinf-deploy-${GITHUB_SHA}.zip"
+
+      - name: Upload sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sinf-deploy-package
+          path: sinf-deploy-${{ github.sha }}.zip
+
+      - name: Rilis + upload asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="deploy-${GITHUB_SHA}"
+          gh release create "$tag" \
+            --title "SINF One Gate deploy package ${GITHUB_SHA:0:8}" \
+            --notes "Paket deploy Portainer (compose + template env). Lihat README-deploy.md di dalam zip." \
+            "sinf-deploy-${GITHUB_SHA}.zip" || \
+            gh release upload "$tag" "sinf-deploy-${GITHUB_SHA}.zip" --clobber
