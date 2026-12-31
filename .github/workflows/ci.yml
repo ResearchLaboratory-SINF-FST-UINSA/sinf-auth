@@ -99,7 +99,8 @@ jobs:
       SMTP_PASS: placeholder
       SMTP_FROM_EMAIL: noreply@example.com
       GATEWAY_SECRET_KEY: placeholder
-      # WOL — compose mewajibkan keduanya (`:?`).
+      # WOL — compose mewajibkan semuanya (`:?`).
+      WOL_AGENT_PORT: "9100"
       WOL_AGENT_TOKEN: placeholder
       WOL_CREDENTIALS_KEY: placeholder
       API_PREFIX: "/api"
