@@ -103,8 +103,25 @@ jobs:
         run: |
           set -euo pipefail
           tag="deploy-${GITHUB_SHA}"
-          gh release create "$tag" \
-            --title "SINF One Gate deploy package ${GITHUB_SHA:0:8}" \
-            --notes "Paket deploy Portainer (compose + template env). Lihat README-deploy.md di dalam zip." \
-            "sinf-deploy-${GITHUB_SHA}.zip" || \
-            gh release upload "$tag" "sinf-deploy-${GITHUB_SHA}.zip" --clobber
+          asset="sinf-deploy-${GITHUB_SHA}.zip"
+          title="SINF One Gate deploy package ${GITHUB_SHA:0:8}"
+          notes="Paket deploy Portainer (compose + template env). Lihat README-deploy.md di dalam zip."
+
+          # API GitHub kadang balas HTTP 500 sesaat saat membuat release.
+          # Coba beberapa kali sebelum menyerah; kalau release-nya sudah
+          # ada (mis. run sebelumnya sempat berhasil), cukup upload asset.
+          for attempt in 1 2 3 4 5; do
+            if gh release create "$tag" --title "$title" --notes "$notes" "$asset"; then
+              echo "release $tag dibuat"
+              exit 0
+            fi
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "$asset" --clobber
+              echo "asset diperbarui pada release $tag"
+              exit 0
+            fi
+            echo "percobaan $attempt gagal, mencoba lagi dalam 15 detik..."
+            sleep 15
+          done
+          echo "gagal membuat release $tag setelah beberapa percobaan" >&2
+          exit 1
