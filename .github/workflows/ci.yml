@@ -99,6 +99,9 @@ jobs:
       SMTP_PASS: placeholder
       SMTP_FROM_EMAIL: noreply@example.com
       GATEWAY_SECRET_KEY: placeholder
+      # WOL — compose mewajibkan keduanya (`:?`).
+      WOL_AGENT_TOKEN: placeholder
+      WOL_CREDENTIALS_KEY: placeholder
       API_PREFIX: "/api"
       # Port — compose tidak punya default lagi, semua wajib diisi.
       BE_PORT: "8002"
