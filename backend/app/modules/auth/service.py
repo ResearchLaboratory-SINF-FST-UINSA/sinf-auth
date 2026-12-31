@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.keycloak_admin import keycloak_admin
 from app.common.exceptions import AppException
+from app.common.http import safe_json_dict
 from app.modules.users.repository import UserRepository
 from app.modules.users.models import EmailVerification, Role, UserRole, StudentProfile
 from app.modules.auth.schemas import RegisterRequest, ConfirmPasswordReset
@@ -38,9 +39,12 @@ class AuthService:
                 headers={"Content-Type": "application/x-www-form-urlencoded"}
             )
         if res.status_code != 200:
-            err = res.json()
-            raise AppException(err.get("error_description", "Autentikasi gagal"), 401)
-        return res.json()
+            err = safe_json_dict(res)
+            detail = err.get("error_description") or err.get("error")
+            if not detail:
+                detail = f"Autentikasi gagal (HTTP {res.status_code})"
+            raise AppException(detail, 401)
+        return safe_json_dict(res)
 
     async def register(self, payload: RegisterRequest) -> dict:
         # Cek duplikasi di DB lokal

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.dependencies import get_db, get_current_user
+from app.common.http import safe_json_dict
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.modules.auth.schemas import (
@@ -87,7 +88,7 @@ async def login(
         )
 
     if res.status_code != 200:
-        error_info = res.json()
+        error_info = safe_json_dict(res)
         # Print ke log console untuk debugging
         print(f"Keycloak Login Error: {error_info}")
         raise HTTPException(
@@ -115,7 +116,7 @@ async def login(
             user.username,
         )
 
-    return res.json()
+    return safe_json_dict(res)
 
 @router.post("/refresh")
 async def refresh_token(payload: RefreshRequest):
@@ -138,7 +139,7 @@ async def refresh_token(payload: RefreshRequest):
         )
 
     if res.status_code != 200:
-        error_info = res.json()
+        error_info = safe_json_dict(res)
         # Print ke log console untuk debugging
         print(f"Keycloak Refresh Error: {error_info}")
         raise HTTPException(
@@ -146,7 +147,7 @@ async def refresh_token(payload: RefreshRequest):
             detail=error_info.get("error_description", error_info.get("error", "Refresh gagal")),
         )
 
-    return res.json()
+    return safe_json_dict(res)
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)):

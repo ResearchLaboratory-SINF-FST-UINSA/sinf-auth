@@ -1,6 +1,7 @@
 import httpx
 
 from app.core.config import settings
+from app.common.http import safe_json, safe_json_dict, response_excerpt
 
 
 class WolAgentError(Exception):
@@ -20,7 +21,7 @@ async def send_wake(mac: str) -> dict:
 
     if res.status_code != 200:
         raise WolAgentError(f"agent menolak permintaan: HTTP {res.status_code}")
-    return res.json()
+    return safe_json_dict(res)
 
 
 async def send_check(items: list[dict]) -> list[dict]:
@@ -41,7 +42,7 @@ async def send_check(items: list[dict]) -> list[dict]:
 
     if res.status_code != 200:
         raise WolAgentError(f"agent menolak permintaan: HTTP {res.status_code}")
-    return res.json().get("results", [])
+    return safe_json_dict(res).get("results", [])
 
 
 async def send_shutdown(
@@ -72,8 +73,12 @@ async def send_shutdown(
         raise WolAgentError(f"agent tidak terjangkau: {e}") from e
 
     if res.status_code != 200:
-        detail = res.json().get("detail") if res.headers.get(
-            "content-type", ""
-        ).startswith("application/json") else None
-        raise WolAgentError(detail or f"agent menolak permintaan: HTTP {res.status_code}")
-    return res.json()
+        detail = (
+            safe_json_dict(res).get("detail")
+            if res.headers.get("content-type", "").startswith("application/json")
+            else response_excerpt(res)
+        )
+        raise WolAgentError(
+            detail or f"agent menolak permintaan: HTTP {res.status_code}"
+        )
+    return safe_json_dict(res)

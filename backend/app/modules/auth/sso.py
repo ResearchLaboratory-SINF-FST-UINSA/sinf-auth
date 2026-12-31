@@ -22,6 +22,7 @@ Dipakai oleh `app/modules/auth/router.py`.
 """
 from __future__ import annotations
 
+from app.common.http import safe_json_dict
 import secrets
 from dataclasses import dataclass
 from typing import Any
@@ -172,7 +173,7 @@ async def exchange_code_for_tokens(
                 or "Gagal menukar authorization code dengan Keycloak."
             ),
         )
-    return res.json()
+    return safe_json_dict(res)
 
 
 async def backchannel_logout(refresh_token: str) -> bool:
