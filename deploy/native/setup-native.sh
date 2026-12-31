@@ -100,6 +100,15 @@ TOKEN=$(grep -E '^WOL_AGENT_TOKEN=' "$ETC/backend.env" | head -1 | cut -d= -f2-)
 umask 077
 printf 'WOL_AGENT_TOKEN=%s\n' "$TOKEN" > "$ETC/wol-agent.env"
 
+# Agent dipublikasikan ke LAN — alamat diambil dari backend/.env
+# (WOL_AGENT_BIND / WOL_AGENT_PORT), default 0.0.0.0:9100. Tetap wajib
+# token X-WOL-Token untuk semua request.
+AGENT_BIND="$(grep -E '^WOL_AGENT_BIND=' "$ETC/backend.env" | head -1 | cut -d= -f2- || true)"
+AGENT_PORT="$(grep -E '^WOL_AGENT_PORT=' "$ETC/backend.env" | head -1 | cut -d= -f2- || true)"
+AGENT_BIND="${AGENT_BIND:-0.0.0.0}"
+AGENT_PORT="${AGENT_PORT:-9100}"
+printf 'WOL_AGENT_BIND=%s\nWOL_AGENT_PORT=%s\n' "$AGENT_BIND" "$AGENT_PORT" >> "$ETC/wol-agent.env"
+
 chown root:root "$ETC/backend.env" "$ETC/wol-agent.env"
 chmod 0600 "$ETC/backend.env" "$ETC/wol-agent.env"
 echo "   token agent & kunci kredensial diambil dari backend/.env (tidak changed)"
@@ -126,7 +135,8 @@ done
 echo "== 4. enable + start =="
 systemctl daemon-reload
 for u in "${UNITS[@]}"; do
-    systemctl enable --now "$u"
+    systemctl enable "$u" >/dev/null
+    systemctl restart "$u"   # restart, bukan start: unit lama masih jalan
     sleep 1
     systemctl --no-pager --lines=0 status "$u" | head -3 || true
 done

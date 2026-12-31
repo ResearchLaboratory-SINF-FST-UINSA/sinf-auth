@@ -17,9 +17,10 @@ EnvironmentFile=/etc/sinf-auth/wol-agent.env
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 
-# Listen hanya di loopback: satu-satunya pemanggil adalah service backend
-# di host yang sama. Tidak ada port agent yang terbuka ke jaringan.
-ExecStart=/home/sinf10/deploy/prod/sinf-auth/backend/venv/bin/uvicorn app.modules.wol.agent:app --host 127.0.0.1 --port 9100 --log-level info
+# Alamat listen diambil dari /etc/sinf-auth/wol-agent.env
+# (WOL_AGENT_BIND, WOL_AGENT_PORT) — default 0.0.0.0:9100 supaya agent
+# bisa dipakai dari LAN. Semua request tetap wajib membawa X-WOL-Token.
+ExecStart=/home/sinf10/deploy/prod/sinf-auth/backend/venv/bin/uvicorn app.modules.wol.agent:app --host ${WOL_AGENT_BIND} --port ${WOL_AGENT_PORT} --log-level info
 
 Restart=on-failure
 RestartSec=5

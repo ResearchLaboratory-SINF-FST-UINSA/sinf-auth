@@ -9,25 +9,37 @@ dan image `latest` yang berubah diam-diam).
 
 ```
 internet ──cloudflared──► host .200
-                           ├── nginx  127.0.0.1:3009  (FE statis + proxy /api)
+                           ├── nginx  0.0.0.0:3009  (FE statis + proxy /api)
                            │     └── backend 0.0.0.0:8001  (FastAPI/uvicorn)
-                           │            └── WOL agent 127.0.0.1:9100
+                           │            └── WOL agent 0.0.0.0:9100
                            └── (port 80/443 tetap milik Coolify/Traefik)
 ```
 
-`nginx` (FE) dan WOL agent hanya **listen di loopback** → tidak ada port
-aplikasi yang terbuka ke jaringan. Backend **wajib** listen di `0.0.0.0:8001`
-karena origin tunnel `api.sinflab.my.id` diarahkan ke
-`http://75.75.75.200:8001` (IP LAN host, bukan loopback) — kalau backend
-cuma bind `127.0.0.1`, tunnel membalas **502**.
+Ketiganya **terekspos ke LAN** (`0.0.0.0`) supaya bisa diakses langsung dari
+mesin lab / browser host lain:
+
+| Service | LAN | Loopback |
+|---|---|---|
+| FE (nginx) | `75.75.75.200:3009` | ✓ |
+| Backend | `75.75.75.200:8001` | ✓ |
+| WOL agent | `75.75.75.200:9100` | ✓ |
+
+Backend **wajib** listen di `0.0.0.0:8001` karena origin tunnel
+`api.sinflab.my.id` diarahkan ke `http://75.75.75.200:8001` (IP LAN host) —
+kalau backend cuma bind `127.0.0.1`, tunnel membalas **502**.
+
+Proteksi yang tersisa di port yang terbuka:
+- WOL agent: semua endpoint wajib header `X-WOL-Token` (401 tanpa token).
+- Backend: `/api/*` butuh token bearer (Keycloak), jadi 401 tanpa login.
+- FE: hanya file statis, tidak ada data sensitif.
 
 ## Service
 
 | Unit | Listen | Fungsi |
 |---|---|---|
-| `sinf-auth-wol-agent.service` | `127.0.0.1:9100` | broadcast magic packet + remote shutdown (Windows/Linux/Proxmox) |
-| `sinf-auth-backend.service` | `0.0.0.0:8001` | API FastAPI (butuh IP LAN untuk tunnel) |
-| `sinf-auth-frontend.service` | `127.0.0.1:3009` | nginx statis `frontend/dist` + proxy `/api` → 8001 |
+| `sinf-auth-wol-agent.service` | `0.0.0.0:9100` | broadcast magic packet + remote shutdown (Windows/Linux/Proxmox) |
+| `sinf-auth-backend.service` | `0.0.0.0:8001` | API FastAPI |
+| `sinf-auth-frontend.service` | `0.0.0.0:3009` | nginx statis `frontend/dist` + proxy `/api` → 8001 |
 
 Semua unit punya hardening yang sama: `NoNewPrivileges`, `ProtectSystem=strict`,
 `ProtectHome=read-only`, `PrivateDevices`, `SystemCallFilter=@system-service`,
@@ -120,10 +132,12 @@ publik bisa dialihkan balik ke sana lewat Cloudflare.
   harus diketik ulang per device.
 - `WOL_CREDENTIALS_KEY` pernah ikut ter-commit di `c53be37` → idealnya di-rotasi
   (setelah semua password shutdown diketik ulang).
-- Agent WOL listen di loopback → hanya backend yang bisa memanggilnya.
-- Backend listen di `0.0.0.0:8001` → terjangkau dari LAN `75.75.75.0/24`.
-  Kalau host ini dipindah ke jaringan lebih luas, tambahkan aturan firewall
-  (iptables/ufw) yang hanya mengizinkan `127.0.0.1` + gateway docker.
+- Ketiga service listen di `0.0.0.0` → terjangkau dari LAN `75.75.75.0/24`.
+  Agent diamankan token `X-WOL-Token`, backend diamankan Keycloak (401).
+  Kalau host ini masuk jaringan lebih luas, tambahkan aturan firewall
+  (iptables/ufw) untuk 8001/3009/9100.
+- `WOL_AGENT_BIND` bisa diubah jadi `127.0.0.1` di `backend/.env` kalau agent
+  tidak perlu diakses dari luar host (installer membacanya dari sana).
 - Otorisasi shutdown tetap hanya untuk role SysAdmin (`require_sysadmin`).
 - Yang tersisa untuk dipoles: `APP_ENV=production` + `DEBUG=False` (mengubah
   cookie auth jadi `secure=True`), rotasi secret Keycloak/SMTP, dan
