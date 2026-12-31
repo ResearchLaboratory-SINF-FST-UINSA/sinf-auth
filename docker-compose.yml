@@ -179,14 +179,19 @@ services:
     image: ghcr.io/${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}/sinf-auth-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     network_mode: host          # wajib agar broadcast sampai ke LAN host
-    command: ["uvicorn", "app.modules.wol.agent:app", "--host", "${WOL_AGENT_BIND:-10.0.0.1}", "--port", "${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}"]
+    # Bind ke semua interface host (default). Nilai ini tidak bergantung pada
+    # IP gateway docker0 tiap host — dulu default 10.0.0.1 yang hanya ada di
+    # mesin dev, sehingga di host produksi gagal bind ("cannot assign
+    # requested address"). Kalau mau menutup port 9100 dari LAN, isi
+    # WOL_AGENT_BIND dengan IP gateway docker0 host tersebut
+    # (cek: ip -4 addr show docker0 | grep inet).
+    command: ["uvicorn", "app.modules.wol.agent:app", "--host", "${WOL_AGENT_BIND:-0.0.0.0}", "--port", "${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}"]
     environment:
       WOL_AGENT_TOKEN: "${WOL_AGENT_TOKEN:?WOL_AGENT_TOKEN wajib diisi}"
     healthcheck:
-      # Agent bind ke WOL_AGENT_BIND (bukan 127.0.0.1) supaya tidak
-      # bentrok dengan service lain di host dan tetap bisa dijangkau dari
-      # container backend lewat host.docker.internal.
-      test: ["CMD-SHELL", "curl -fsS http://${WOL_AGENT_BIND:-10.0.0.1}:${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}/health || exit 1"]
+      # Pakai alamat yang sama dengan command. Kalau bind ke 0.0.0.0, curl
+      # ke 0.0.0.0 diarahkan ke loopback host.
+      test: ["CMD-SHELL", "curl -fsS http://${WOL_AGENT_BIND:-0.0.0.0}:${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
