@@ -113,6 +113,17 @@ services:
       VITE_APP_DESCRIPTION: "${VITE_APP_DESCRIPTION:-Centralized authentication and system infrastructure management dashboard.}"
       VITE_APP_URL: "${VITE_APP_URL:-https://sinflab.my.id}"
 
+      WOL_AGENT_URL: "${WOL_AGENT_URL:-http://host.docker.internal:${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}}"
+      WOL_AGENT_TOKEN: "${WOL_AGENT_TOKEN:?WOL_AGENT_TOKEN wajib diisi}"
+      WOL_AGENT_TIMEOUT: "${WOL_AGENT_TIMEOUT:-5}"
+      # Timeout Remote Shutdown (detik) — DCOM/WMI butuh lebih lama.
+      WOL_SHUTDOWN_TIMEOUT: "${WOL_SHUTDOWN_TIMEOUT:-60}"
+      # Kunci enkripsi password remote shutdown (Windows/Linux/Proxmox).
+      WOL_CREDENTIALS_KEY: "${WOL_CREDENTIALS_KEY:?WOL_CREDENTIALS_KEY wajib diisi}"
+    
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     # Publish ke host supaya api.sinflab.my.id bisa dijangkau (reverse-proxy
     # TLS / Cloudflare tunnel di host). Kedua sisi bisa diubah lewat env.
     ports:
@@ -155,6 +166,31 @@ services:
       retries: 3
       start_period: 5s
 
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # WOL agent — satu-satunya container yang memegang akses broadcast LAN
+  # ---------------------------------------------------------------------------
+  wol-agent:
+    image: ghcr.io/${IMAGE_NAMESPACE:-researchlaboratory-sinf-fst-uinsa}/sinf-auth-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    network_mode: host          # wajib agar broadcast sampai ke LAN host
+    command: ["uvicorn", "app.modules.wol.agent:app", "--host", "${WOL_AGENT_BIND:-10.0.0.1}", "--port", "${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}"]
+    environment:
+      WOL_AGENT_TOKEN: "${WOL_AGENT_TOKEN:?WOL_AGENT_TOKEN wajib diisi}"
+    healthcheck:
+      # Agent bind ke WOL_AGENT_BIND (bukan 127.0.0.1) supaya tidak
+      # bentrok dengan service lain di host dan tetap bisa dijangkau dari
+      # container backend lewat host.docker.internal.
+      test: ["CMD-SHELL", "curl -fsS http://${WOL_AGENT_BIND:-10.0.0.1}:${WOL_AGENT_PORT:?WOL_AGENT_PORT wajib diisi}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     logging:
       driver: json-file
       options:

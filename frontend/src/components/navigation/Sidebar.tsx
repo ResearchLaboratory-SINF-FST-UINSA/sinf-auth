@@ -21,6 +21,7 @@ import {
   Network,
   LayoutGrid,
   Rocket,
+  Power,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -132,6 +133,7 @@ const ADMIN_NAV_ITEMS = [
   { type: "link" as const, label: "Admin Roles", path: "/admin/roles", icon: ShieldCheck },
   { type: "link" as const, label: "Admin Apps", path: "/admin/apps", icon: AppWindow },
   { type: "link" as const, label: "Admin Configuration", path: "/admin/settings", icon: Settings },
+  { type: "link" as const, label: "Admin WOL", path: "/admin/wol", icon: Power },
   { type: "link" as const, label: "App Deployment", path: "/admin/deployments", icon: Rocket }
 ]
 

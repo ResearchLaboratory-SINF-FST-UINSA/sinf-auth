@@ -167,6 +167,25 @@ class Settings(BaseSettings):
     # dibuka user di browser.
     GATEWAY_PROXY_BASE_URL: str = "https://gw.sinflab.my.id"
 
+    # ------------------------------------------------------------------
+    # WOL (Wake-on-LAN)
+    # ------------------------------------------------------------------
+    # URL service WOL agent — container terpisah yang satu-satunya
+    # pemegang akses broadcast LAN. Dijangkau lewat host.docker.internal
+    # karena agent jalan dengan network_mode: host.
+    WOL_AGENT_URL: str = "http://host.docker.internal:9100"
+    # Shared secret between backend dan agent (header X-WOL-Token).
+    # Kosong = agent akan menolak semua permintaan (fail-closed).
+    WOL_AGENT_TOKEN: str = ""
+    # Timeout (detik) saat memanggil agent.
+    WOL_AGENT_TIMEOUT: float = 5.0
+    # Timeout (detik) untuk perintah shutdown remote — DCOM/WMI butuh waktu
+    # jauh lebih lama daripada cek status biasa.
+    WOL_SHUTDOWN_TIMEOUT: float = 60.0
+    # Kunci enkripsi kredensial remote shutdown (password). Boleh berupa
+    # Fernet key atau passphrase bebas. Kosong = password tidak bisa disimpan.
+    WOL_CREDENTIALS_KEY: str = ""
+
     # Brand & FE-build env (VITE_*). Tidak dipakai BE runtime — di-seed
     # ke tabel settings agar admin UI bisa override tanpa rebuild FE.
     VITE_APP_NAME: str = ""

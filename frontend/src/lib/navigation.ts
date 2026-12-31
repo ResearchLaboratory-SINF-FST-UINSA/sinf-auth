@@ -33,6 +33,7 @@ import {
   Share2,
   LayoutGrid,
   Rocket,
+  Power,
 } from "lucide-react"
 import {
   GATEWAY_TYPES,
@@ -55,6 +56,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "All Apps", path: "/apps", icon: AppWindow },
   { label: "Role", path: "/role", icon: ShieldCheck },
   { label: "App Deployment", path: "/forms/app-deployment", icon: Rocket },
+  { label: "Wake-on-LAN", path: "/wol", icon: Power },
 ]
 
 // Ikon per tipe gateway. `Record<GatewayType, NavIcon>` berarti TS akan

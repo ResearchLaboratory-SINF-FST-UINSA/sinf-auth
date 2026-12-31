@@ -17,6 +17,8 @@ from app.modules.gateways.router import router as gateways_router
 from app.modules.gateways.admin_router import router as gateways_admin_router
 from app.modules.deployments.router import router as deployments_router
 from app.modules.deployments.admin_router import admin_router as deployments_admin_router
+from app.modules.wol.router import router as wol_router
+from app.modules.wol.management_router import router as wol_management_router
 from app.common.dependencies import get_db
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -145,3 +147,6 @@ app.include_router(users_management_router, prefix=f"{API_PREFIX}/users", tags=[
 app.include_router(portal_router, prefix=f"{API_PREFIX}/portal", tags=["Portal"])
 app.include_router(deployments_router, prefix=f"{API_PREFIX}/deployments", tags=["Deployments"])
 app.include_router(deployments_admin_router, prefix=f"{API_PREFIX}/admin/deployments", tags=["Admin Deployments"])
+# WOL: endpoint user (list + wake) dipisah dari endpoint admin (CRUD penuh).
+app.include_router(wol_router, prefix=f"{API_PREFIX}/wol", tags=["WOL"])
+app.include_router(wol_management_router, prefix=f"{API_PREFIX}/admin/wol", tags=["Admin WOL"])

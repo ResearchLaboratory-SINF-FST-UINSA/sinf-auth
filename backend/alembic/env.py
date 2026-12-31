@@ -12,6 +12,7 @@ sys.path.insert(0, str(BASE_DIR))
 # 1. Import Base dan seluruh model tabel
 from app.core.config import settings
 from app.core.database import Base
+from app.modules.wol.models import WolDevice, WolSetting
 from app.modules.users.models import (
     User,
     StudentProfile,

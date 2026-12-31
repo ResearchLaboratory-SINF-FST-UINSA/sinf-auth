@@ -125,6 +125,15 @@ export const BACKEND_CONFIG = {
           `/admin/gateways/${id}/share/${shareId}`,
         audit: (id: string) => `/admin/gateways/${id}/audit`,
       },
+      // WOL — khusus SysAdmin (CRUD perangkat, termasuk yang non-aktif).
+      wol: {
+        list: "/admin/wol/devices",
+        detail: (id: number) => `/admin/wol/devices/${id}`,
+        assignments: (id: number) => `/admin/wol/devices/${id}/assignments`,
+        shutdown: (id: number) => `/admin/wol/devices/${id}/shutdown`,
+        users: "/admin/wol/users",
+        settings: "/admin/wol/settings",
+      },
     },
     gateways: {
       list: "/gateways",
@@ -136,6 +145,16 @@ export const BACKEND_CONFIG = {
       shares: (id: string) => `/gateways/${id}/shares`,
       session: (id: string) => `/gateways/${id}/session`,
       audit: (id: string) => `/gateways/${id}/audit`,
+    },
+    // WOL — semua user login: melihat device aktif & mengirim magic packet.
+    // Modul admin (CRUD) ada di `admin.wol` — dipisah supaya user biasa
+    // tidak pernah menyentuh endpoint management.
+    wol: {
+      list: "/wol/devices",
+      wake: (id: number) => `/wol/devices/${id}/wake`,
+      deviceStatus: (id: number) => `/wol/devices/${id}/status`,
+      statusBatch: "/wol/status",
+      settings: "/wol/settings",
     },
     public: {
       settings: "/settings/public",

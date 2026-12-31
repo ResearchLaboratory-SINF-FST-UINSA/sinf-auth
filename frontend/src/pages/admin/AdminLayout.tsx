@@ -18,6 +18,7 @@ import {
   Sliders,
   LayoutGrid,
   Network,
+  Power,
 } from "lucide-react"
 import { PageHeader } from "@/components/PageHeader"
 import { Card, CardContent, CardDescription } from "@/components/ui/card"
@@ -30,6 +31,7 @@ const ADMIN_TABS = [
   { to: "/admin/roles", label: "Peran", icon: ShieldCheck },
   { to: "/admin/apps", label: "Aplikasi", icon: AppWindow },
   { to: "/admin/gateways", label: "Gateway", icon: Network },
+  { to: "/admin/wol", label: "WOL", icon: Power },
   { to: "/admin/settings", label: "Konfigurasi", icon: Sliders },
 ] as const
 

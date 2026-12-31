@@ -27,6 +27,8 @@ import ManagementUsersPage from "@/pages/management/ManagementUsersPage"
 import PortalPage from "@/pages/PortalAppsPage"
 import GatewayListPage from "@/pages/gateways/GatewayListPage"
 import AdminGatewayPage from "@/pages/admin/AdminGatewayPage"
+import AdminWolPage from "@/pages/admin/AdminWolPage"
+import WolDevicesPage from "@/pages/wol/WolDevicesPage"
 import NotFoundPage from "@/pages/NotFoundPage"
 import AppDeploymentListPage from "@/pages/forms/AppDeploymentListPage"
 import AppDeploymentFormPage from "@/pages/forms/AppDeploymentFormPage"
@@ -106,10 +108,14 @@ export default function App() {
                 <Route path="users" element={<ManagementUsersPage />} />
                 <Route path="gateways" element={<AdminGatewayPage />} />
                 <Route path="gateways/:type" element={<AdminGatewayPage />} />
+                <Route path="wol" element={<AdminWolPage />} />
                 <Route path="deployments" element={<AdminDeploymentPage />} />
               </Route>
               <Route path="/manage/users" element={<ManagementUsersPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
+              {/* WOL — user biasa: daftar device aktif + tombol wake.
+                  Manajemen device (CRUD) ada di /admin/wol, khusus SysAdmin. */}
+              <Route path="/wol" element={<WolDevicesPage />} />
               {/* Remote Gateway — submenu per tipe + "Dibagikan dengan Saya" */}
               <Route path="/gateways/shared" element={<GatewayListPage scope="shared" />} />
               <Route path="/gateways/:type" element={<GatewayListPage scope="mine" />} />

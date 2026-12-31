@@ -9,7 +9,7 @@
  */
 
 import type { ComponentType } from "react"
-import { ShieldCheck, Settings, AppWindow, CheckCircle2, Sun, Moon, Laptop } from "lucide-react"
+import { ShieldCheck, Settings, AppWindow, CheckCircle2, Sun, Moon, Laptop, Power } from "lucide-react"
 import {
   NAV_ITEMS,
   GATEWAY_NAV_ITEMS,
@@ -48,6 +48,7 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: "Admin Roles", icon: ShieldCheck, path: "/admin/roles" },
   { label: "Admin Apps", icon: AppWindow, path: "/admin/apps" },
   { label: "Admin Configuration", icon: Settings, path: "/admin/settings" },
+  { label: "Admin WOL", icon: Power, path: "/admin/wol" },
 ]
 
 const APPROVAL_NAV: NavItem = {

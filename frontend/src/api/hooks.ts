@@ -84,6 +84,16 @@ import {
 import { clearCookie, readCookie, AUTH_COOKIE } from "@/lib/cookies"
 import { markExplicitLogout } from "./client"
 import type { AppPreferences } from "@/lib/appPreferences"
+import {
+  wolService,
+  type WolDevice,
+  type WolDeviceCreatePayload,
+  type WolDeviceUpdatePayload,
+  type WolSettings,
+  type WolSettingsUpdate,
+  type WolStatus,
+  type WolUser,
+} from "./endpoints/wol.service"
 
 /**
  * Hook role reaktif diekspor juga dari sini supaya halaman cukup mengimpor
@@ -1297,5 +1307,187 @@ export function useSetAlwaysActive() {
     mutationFn: (vars: { id: string; active: boolean }) =>
       deploymentService.setAlwaysActive(vars.id, vars.active),
     onSuccess: (_d, vars) => invalidateDeployments(qc, vars.id),
+  })
+}
+
+// ======================================================================
+// WOL (Wake-on-LAN)
+// ======================================================================
+
+export const qkWol = {
+  list: ["wol", "list"] as const,
+  adminList: ["admin", "wol", "list"] as const,
+  status: (ids: number[]) => ["wol", "status", ids.join(",")] as const,
+  settings: ["wol", "settings"] as const,
+  assignments: (id: number) => ["admin", "wol", "assignments", id] as const,
+  users: (q: string) => ["admin", "wol", "users", q] as const,
+}
+
+/** USER SCOPE — perangkat yang boleh dilihat caller. */
+export function useWolDevices() {
+  return useQuery<WolDevice[]>({
+    queryKey: qkWol.list,
+    queryFn: () => wolService.list(),
+    staleTime: 20_000,
+  })
+}
+
+/** USER SCOPE — daftarkan perangkat milik sendiri. */
+export function useCreateOwnWolDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: WolDeviceCreatePayload) => wolService.create(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.list })
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+    },
+  })
+}
+
+/** USER SCOPE — kirim magic packet ke satu perangkat. */
+export function useWakeDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => wolService.wake(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.list })
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+    },
+  })
+}
+
+/**
+ * USER SCOPE — status hidup beberapa perangkat.
+ *
+ * `intervalSeconds` = interval polling dari pengaturan admin. Kalau auto ping
+ * dimatikan, query tidak jalan sama sekali (enabled: false).
+ */
+export function useWolStatus(ids: number[], intervalSeconds: number, enabled: boolean) {
+  return useQuery<WolStatus[]>({
+    queryKey: qkWol.status(ids),
+    queryFn: () => wolService.statusBatch(ids),
+    enabled: enabled && ids.length > 0,
+    refetchInterval: enabled ? Math.max(2, intervalSeconds) * 1000 : false,
+    staleTime: 0,
+  })
+}
+
+/** USER SCOPE — cek manual satu perangkat (tombol "Cek"). */
+export function useCheckWolDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => wolService.status(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["wol", "status"] })
+    },
+  })
+}
+
+/** Pengaturan auto ping & interval polling (dibaca semua user). */
+export function useWolSettings() {
+  return useQuery<WolSettings>({
+    queryKey: qkWol.settings,
+    queryFn: () => wolService.settings(),
+    staleTime: 30_000,
+  })
+}
+
+/** ADMIN SCOPE — semua perangkat, termasuk non-aktif & privat milik user. */
+export function useAdminWolDevices() {
+  return useQuery<WolDevice[]>({
+    queryKey: qkWol.adminList,
+    queryFn: () => wolService.adminList(),
+    staleTime: 20_000,
+  })
+}
+
+export function useAdminCreateWolDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: WolDeviceCreatePayload) =>
+      wolService.adminCreate(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+    },
+  })
+}
+
+export function useUpdateWolDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { id: number; payload: WolDeviceUpdatePayload }) =>
+      wolService.adminUpdate(vars.id, vars.payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+      qc.invalidateQueries({ queryKey: qkWol.list })
+    },
+  })
+}
+
+export function useDeleteWolDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => wolService.adminRemove(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+      qc.invalidateQueries({ queryKey: qkWol.list })
+    },
+  })
+}
+
+/** ADMIN SCOPE — user yang perangkat ini di-assign ke. */
+export function useWolAssignments(deviceId: number | null) {
+  return useQuery<WolUser[]>({
+    queryKey: qkWol.assignments(deviceId ?? 0),
+    queryFn: () => wolService.adminAssignments(deviceId as number),
+    enabled: deviceId !== null,
+    staleTime: 20_000,
+  })
+}
+
+/** ADMIN SCOPE — ganti daftar user yang boleh melihat perangkat. */
+export function useSetWolAssignments() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { deviceId: number; userIds: string[] }) =>
+      wolService.adminSetAssignments(vars.deviceId, vars.userIds),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: qkWol.assignments(vars.deviceId) })
+      qc.invalidateQueries({ queryKey: qkWol.adminList })
+      qc.invalidateQueries({ queryKey: qkWol.list })
+    },
+  })
+}
+
+/** ADMIN SCOPE — kandidat user untuk assignment. */
+export function useWolAssignableUsers(q = "") {
+  return useQuery<WolUser[]>({
+    queryKey: qkWol.users(q),
+    queryFn: () => wolService.adminUsers(q),
+    staleTime: 60_000,
+  })
+}
+
+/** ADMIN SCOPE — matikan mesin remote (Windows/Linux/Proxmox). */
+export function useAdminShutdownDevice() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => wolService.adminShutdown(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["wol", "status"] })
+    },
+  })
+}
+
+/** ADMIN SCOPE — simpan pengaturan auto ping & interval. */
+export function useUpdateWolSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: WolSettingsUpdate) =>
+      wolService.adminUpdateSettings(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qkWol.settings })
+      qc.invalidateQueries({ queryKey: ["wol", "status"] })
+    },
   })
 }
