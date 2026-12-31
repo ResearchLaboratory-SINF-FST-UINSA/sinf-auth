@@ -120,6 +120,9 @@ function WolDeviceFormBody({
   const [shutdownTarget, setShutdownTarget] = useState(
     editing?.shutdown_target ?? "",
   )
+  const [bootTimeout, setBootTimeout] = useState(
+    String(editing?.boot_timeout_seconds ?? 180),
+  )
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
@@ -145,6 +148,9 @@ function WolDeviceFormBody({
       payload.shutdown_type = shutdownType || null
       payload.shutdown_username = shutdownUsername.trim() || null
       payload.shutdown_target = shutdownTarget.trim() || null
+      const seconds = Number(bootTimeout)
+      payload.boot_timeout_seconds =
+        Number.isFinite(seconds) && seconds >= 30 ? Math.round(seconds) : 180
       // Password hanya dikirim kalau admin mengetiknya — server tidak pernah
       // mengirim password lama kembali ke browser.
       if (shutdownPassword) payload.shutdown_password = shutdownPassword
@@ -247,6 +253,25 @@ function WolDeviceFormBody({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="w-boot-timeout">Batas waktu booting (detik)</Label>
+          <Input
+            id="w-boot-timeout"
+            type="number"
+            min={30}
+            max={1800}
+            step={30}
+            value={bootTimeout}
+            onChange={(e) => setBootTimeout(e.target.value)}
+            className="w-32"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Lamanya mesin butuh dari magic packet sampai online. PC biasa
+            120–240 detik, server 300–600 detik. Setelah lewat batas ini UI
+            menyuruh klik Wake lagi.
+          </p>
         </div>
 
         {mode === "admin" && (

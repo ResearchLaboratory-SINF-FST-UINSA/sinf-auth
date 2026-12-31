@@ -35,6 +35,15 @@ class WolDevice(Base):
     shutdown_target: Mapped[str | None] = mapped_column(String(120), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_woken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Batas waktu booting per perangkat (detik). PC biasa ~120-240 detik,
+    # server bisa 300-600 detik. Setelah lewat batas ini UI menyuruh klik
+    # Wake lagi.
+    boot_timeout_seconds: Mapped[int] = mapped_column(Integer, default=180)
+    # Waktu terakhir perintah shutdown berhasil dikirim — dipakai UI untuk
+    # membedakan "baru dimatikan" dari "belum merespons".
+    last_shutdown_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

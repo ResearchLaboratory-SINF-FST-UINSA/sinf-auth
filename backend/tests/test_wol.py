@@ -5,6 +5,8 @@ Cakupannya:
   - agent: fail-closed tanpa token, dan magic packet yang benar
   - service: guard perangkat non-aktif & duplikat MAC
 """
+from datetime import datetime, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -545,3 +547,87 @@ def test_windows_smb_fallback_creates_service(monkeypatch):
     assert "RStartServiceW" in calls["requests"]
     assert "RDeleteService" in calls["requests"]
     assert "10.0.0.7" in message
+
+
+@pytest.mark.asyncio
+async def test_shutdown_device_records_timestamp(monkeypatch):
+    """Perintah shutdown yang berhasil harus menyimpan waktu shut down."""
+    from app.modules.wol import service as service_mod
+    from app.modules.wol import credentials
+
+    class _FakeShutdownDevice:
+        id = 7
+        name = "Lab PC"
+        is_active = True
+        ip_address = "10.0.0.8"
+        mac_address = "F46B8C050DD1"
+        shutdown_type = "windows"
+        shutdown_username = "admin"
+        shutdown_password = None
+        shutdown_target = None
+        last_shutdown_at = None
+
+    class _FakeSession:
+        def __init__(self):
+            self.device = _FakeShutdownDevice()
+            self.committed = False
+
+        async def get(self, model, pk):
+            return self.device
+
+        async def commit(self):
+            self.committed = True
+
+    monkeypatch.setattr(
+        credentials.settings, "WOL_CREDENTIALS_KEY", "kunci-uji", raising=False
+    )
+    monkeypatch.setattr(
+        service_mod, "send_shutdown", lambda **kwargs: _async_value({"ok": True})
+    )
+
+    db = _FakeSession()
+    result = await service_mod.shutdown_device(db, 7)
+
+    assert db.device.last_shutdown_at is not None
+    assert db.committed
+    assert result["device"]["id"] == 7
+    assert result["shutdown_at"] == db.device.last_shutdown_at
+
+
+async def _async_value(value):
+    return value
+
+
+def test_device_schema_boot_timeout():
+    """Batas booting per perangkat: opsional saat create, default 180 saat read."""
+    from pydantic import ValidationError
+
+    from app.modules.wol.schemas import DeviceCreate, DeviceOut
+
+    device = DeviceCreate(name="PC Lab", mac_address="F46B8C050DD1")
+    assert device.boot_timeout_seconds is None
+
+    server = DeviceCreate(
+        name="Server", mac_address="F46B8C050DD2", boot_timeout_seconds=600
+    )
+    assert server.boot_timeout_seconds == 600
+
+    # Di luar rentang wajar ditolak.
+    with pytest.raises(ValidationError):
+        DeviceCreate(
+            name="X", mac_address="F46B8C050DD3", boot_timeout_seconds=5
+        )
+
+    out = DeviceOut(
+        id=1,
+        name="PC Lab",
+        mac_address="F46B8C050DD1",
+        ip_address=None,
+        description=None,
+        owner_id=None,
+        is_active=True,
+        last_woken_at=None,
+        last_shutdown_at=None,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    assert out.boot_timeout_seconds == 180

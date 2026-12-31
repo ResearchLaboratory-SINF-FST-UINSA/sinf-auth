@@ -25,7 +25,6 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/PageHeader"
 import { useAppName } from "@/components/providers/SettingsProvider"
 import {
@@ -39,37 +38,14 @@ import {
 import { formatMac, type WolDevice, type WolStatus } from "@/api/endpoints/wol.service"
 import { WolDeviceFormDialog } from "./WolDeviceFormDialog"
 import { WolNotice, type WolNoticeVariant } from "./WolNotice"
+import { WolStatusBadge } from "./WolStatusBadge"
+import { describeDeviceStatus } from "./deviceStatus"
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) return "Belum pernah"
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return "—"
   return d.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })
-}
-
-function StatusBadge({ status }: { status?: WolStatus }) {
-  if (!status) {
-    return (
-      <Badge variant="outline" className="gap-1">
-        <Radio className="size-3" />
-        Belum dicek
-      </Badge>
-    )
-  }
-  if (status.awake) {
-    return (
-      <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-600 text-white">
-        <Wifi className="size-3" />
-        Online
-      </Badge>
-    )
-  }
-  return (
-    <Badge variant="secondary" className="gap-1">
-      <Radio className="size-3" />
-      Offline
-    </Badge>
-  )
 }
 
 export default function WolDevicesPage() {
@@ -258,6 +234,7 @@ export default function WolDevicesPage() {
             const waking = wakeMut.isPending && wakeTarget === device.id
             const checking = checkMut.isPending && checkTarget === device.id
             const status = statusById[device.id]
+            const view = describeDeviceStatus(device, status)
             return (
               <div
                 key={device.id}
@@ -270,7 +247,12 @@ export default function WolDevicesPage() {
                       {formatMac(device.mac_address)}
                     </code>
                   </div>
-                  <StatusBadge status={status} />
+                  <WolStatusBadge
+                    device={device}
+                    status={status}
+                    showHint
+                    className="max-w-52 text-right"
+                  />
                 </div>
 
                 {device.description && (
@@ -303,6 +285,21 @@ export default function WolDevicesPage() {
                     )}
                     Bangun
                   </Button>
+                  {view.suggestWake && (
+                    <Button
+                      size="sm"
+                      className="gap-1.5"
+                      disabled={waking || wakeMut.isPending}
+                      onClick={() => handleWake(device)}
+                    >
+                      {waking ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Power className="size-3.5" />
+                      )}
+                      Wake lagi
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"

@@ -32,6 +32,8 @@ export interface WolDevice {
   is_active: boolean
   /** ISO-8601, null bila belum pernah di-wake. */
   last_woken_at: string | null
+  /** ISO-8601, null bila belum pernah dimatikan. */
+  last_shutdown_at: string | null
   created_at: string | null
   /** Pemilik perangkat (user yang mendaftarkannya sendiri). */
   owner_id: string | null
@@ -48,6 +50,8 @@ export interface WolDevice {
   shutdown_target: string | null
   /** True bila password shutdown sudah diisi (password tidak dikirim ke FE). */
   shutdown_password_set: boolean
+  /** Batas waktu booting perangkat ini (detik). Default 180 detik. */
+  boot_timeout_seconds: number
 }
 
 /** Platform yang didukung untuk remote shutdown. */
@@ -97,6 +101,8 @@ export interface WolDeviceCreatePayload {
   mac_address: string
   description?: string | null
   ip_address?: string | null
+  /** Batas waktu booting (detik): PC 120-240, server 300-600. */
+  boot_timeout_seconds?: number | null
   shutdown_type?: WolShutdownPlatform | null
   shutdown_username?: string | null
   /** Password dikirim sekali saat disimpan; tidak pernah dikembalikan API. */
@@ -109,6 +115,7 @@ export interface WolDeviceUpdatePayload {
   description?: string | null
   ip_address?: string | null
   is_active?: boolean
+  boot_timeout_seconds?: number | null
   shutdown_type?: WolShutdownPlatform | null
   shutdown_username?: string | null
   shutdown_password?: string | null

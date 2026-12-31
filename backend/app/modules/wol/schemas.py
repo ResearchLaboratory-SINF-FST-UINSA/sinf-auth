@@ -22,6 +22,8 @@ class DeviceCreate(BaseModel):
     mac_address: str
     description: str | None = Field(default=None, max_length=255)
     ip_address: str | None = Field(default=None, max_length=45)
+    # Batas waktu booting perangkat ini (detik).
+    boot_timeout_seconds: int | None = Field(default=None, ge=30, le=1800)
     # Remote shutdown (opsional).
     shutdown_type: str | None = Field(default=None, max_length=20)
     shutdown_username: str | None = Field(default=None, max_length=120)
@@ -58,6 +60,7 @@ class DeviceUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     ip_address: str | None = Field(default=None, max_length=45)
     is_active: bool | None = None
+    boot_timeout_seconds: int | None = Field(default=None, ge=30, le=1800)
     shutdown_type: str | None = Field(default=None, max_length=20)
     shutdown_username: str | None = Field(default=None, max_length=120)
     shutdown_password: str | None = Field(default=None, max_length=512)
@@ -90,7 +93,10 @@ class DeviceOut(BaseModel):
     description: str | None
     ip_address: str | None
     is_active: bool
+    # Batas waktu booting perangkat (detik) — default 180 detik.
+    boot_timeout_seconds: int = 180
     last_woken_at: datetime | None
+    last_shutdown_at: datetime | None
     created_at: datetime | None
     # Pemilik perangkat (user yang mendaftarkannya sendiri).
     owner_id: str | None = None

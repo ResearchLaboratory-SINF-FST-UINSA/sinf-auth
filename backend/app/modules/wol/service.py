@@ -96,7 +96,9 @@ async def serialize_devices(
                 "description": device.description,
                 "ip_address": device.ip_address,
                 "is_active": device.is_active,
+                "boot_timeout_seconds": device.boot_timeout_seconds or 180,
                 "last_woken_at": device.last_woken_at,
+                "last_shutdown_at": device.last_shutdown_at,
                 "created_at": device.created_at,
                 "owner_id": str(device.owner_id) if device.owner_id else None,
                 "owner_username": owners.get(device.owner_id) if device.owner_id else None,
@@ -170,6 +172,7 @@ async def create_device(
         shutdown_username=payload.shutdown_username,
         shutdown_password=encrypt_secret(payload.shutdown_password),
         shutdown_target=payload.shutdown_target,
+        boot_timeout_seconds=payload.boot_timeout_seconds or 180,
         is_active=True,
     )
     db.add(device)
@@ -397,8 +400,12 @@ async def shutdown_device(db: AsyncSession, device_id: int) -> dict:
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
+    device.last_shutdown_at = datetime.now(timezone.utc)
+    await db.commit()
+
     return {
         "device": {"id": device.id, "name": device.name},
         "platform": device.shutdown_type,
         "result": result,
+        "shutdown_at": device.last_shutdown_at,
     }

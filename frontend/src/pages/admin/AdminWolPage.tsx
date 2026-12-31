@@ -23,7 +23,6 @@ import {
   Search,
   TriangleAlert,
   Users,
-  Wifi,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,6 +55,7 @@ import {
 import { WolDeviceFormDialog } from "@/pages/wol/WolDeviceFormDialog"
 import { WolAssignmentDialog } from "@/pages/wol/WolAssignmentDialog"
 import { WolNotice, type WolNoticeVariant } from "@/pages/wol/WolNotice"
+import { WolStatusBadge } from "@/pages/wol/WolStatusBadge"
 import { ConfirmDialog } from "@/pages/admin/components/ConfirmDialog"
 
 function formatTimestamp(iso: string | null): string {
@@ -399,6 +399,7 @@ export default function AdminWolPage() {
                     <th className="py-2 pr-3 font-semibold">Kondisi</th>
                     <th className="py-2 pr-3 font-semibold">Online</th>
                     <th className="py-2 pr-3 font-semibold">Terakhir Wake</th>
+                    <th className="py-2 pr-3 font-semibold">Batas Boot</th>
                     <th className="py-2 pr-0 font-semibold text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -456,10 +457,18 @@ export default function AdminWolPage() {
                           </Badge>
                         </td>
                         <td className="py-2.5 pr-3">
-                          <OnlineBadge status={statusById[device.id]} />
+                          <WolStatusBadge
+                            device={device}
+                            status={statusById[device.id]}
+                            showHint
+                            className="max-w-56"
+                          />
                         </td>
                         <td className="py-2.5 pr-3 text-xs text-muted-foreground">
                           {formatTimestamp(device.last_woken_at)}
+                        </td>
+                        <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                          {formatBootTimeout(device.boot_timeout_seconds)}
                         </td>
                         <td className="py-2.5 pr-0">
                           <div className="flex items-center justify-end gap-1.5">
@@ -599,34 +608,18 @@ export default function AdminWolPage() {
   )
 }
 
+/** Tampilkan batas booting dalam detik + menitnya. */
+function formatBootTimeout(seconds?: number | null): string {
+  const total = seconds ?? 180
+  const minutes = Math.floor(total / 60)
+  const rest = total % 60
+  return rest ? `${total} dtk (${minutes} mnt ${rest} dtk)` : `${total} dtk (${minutes} mnt)`
+}
+
 const SHUTDOWN_LABELS: Record<string, string> = {
   windows: "Windows",
   linux: "Linux / Ubuntu",
   proxmox: "Proxmox",
-}
-
-function OnlineBadge({ status }: { status?: WolStatus }) {
-  if (!status) {
-    return (
-      <Badge variant="outline" className="gap-1 text-muted-foreground">
-        Belum dicek
-      </Badge>
-    )
-  }
-  if (status.awake) {
-    return (
-      <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-600 text-white">
-        <Wifi className="size-3" />
-        Online
-      </Badge>
-    )
-  }
-  return (
-    <Badge variant="secondary" className="gap-1">
-      <Radio className="size-3" />
-      Offline
-    </Badge>
-  )
 }
 
 function errorDetail(err: unknown, fallback: string): string {
