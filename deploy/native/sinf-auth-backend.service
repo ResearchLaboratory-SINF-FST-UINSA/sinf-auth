@@ -1,0 +1,50 @@
+[Unit]
+StartLimitIntervalSec=60
+StartLimitBurst=5
+Description=SINF One Gate — backend API (sinf-auth)
+Documentation=file:/home/sinf10/deploy/prod/sinf-auth/deploy/native/README-native.md
+After=network-online.target
+Wants=network-online.target
+Requires=sinf-auth-wol-agent.service
+After=sinf-auth-wol-agent.service
+
+[Service]
+Type=exec
+User=sinf10
+Group=sinf10
+WorkingDirectory=/home/sinf10/deploy/prod/sinf-auth/backend
+
+# Env produksi (rahasia) di file 0600 root — tidak di repo.
+EnvironmentFile=/etc/sinf-auth/backend.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+# Loopback saja. Publik masuk lewat nginx (FE) / cloudflared.
+# --proxy-headers supaya X-Forwarded-For/Proto dari proxy dipakai untuk
+# pencatatan login_history.
+ExecStart=/home/sinf10/deploy/prod/sinf-auth/backend/venv/bin/uvicorn app.main:app --host ${HOST} --port ${PORT} --proxy-headers --forwarded-allow-ips=* --log-level info
+
+Restart=on-failure
+RestartSec=5
+
+# --- hardening ---------------------------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

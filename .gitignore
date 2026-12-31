@@ -27,3 +27,6 @@ build/
 # OS & Editor
 .DS_Store
 Thumbs.db
+
+# Runtime nginx native (log, pid, temp, mime.types hasil install)
+deploy/native/nginx/

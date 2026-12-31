@@ -1,0 +1,49 @@
+[Unit]
+StartLimitIntervalSec=60
+StartLimitBurst=5
+Description=SINF One Gate — WOL agent (broadcast LAN + remote shutdown)
+Documentation=file:/home/sinf10/deploy/prod/sinf-auth/deploy/native/README-native.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=sinf10
+Group=sinf10
+WorkingDirectory=/home/sinf10/deploy/prod/sinf-auth/backend
+
+# Token agent disimpan di file 0600 root — bukan di repo.
+EnvironmentFile=/etc/sinf-auth/wol-agent.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+# Listen hanya di loopback: satu-satunya pemanggil adalah service backend
+# di host yang sama. Tidak ada port agent yang terbuka ke jaringan.
+ExecStart=/home/sinf10/deploy/prod/sinf-auth/backend/venv/bin/uvicorn app.modules.wol.agent:app --host 127.0.0.1 --port 9100 --log-level info
+
+Restart=on-failure
+RestartSec=5
+
+# --- hardening ---------------------------------------------------------------
+# Tidak ada hak eskalasi, tidak bisa menulis ke sistem, tidak bisa menambah
+# namespace, dan syscall dibatasi ke yang dibutuhkan service.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

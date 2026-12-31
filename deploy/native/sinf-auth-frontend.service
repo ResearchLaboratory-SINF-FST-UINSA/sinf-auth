@@ -1,0 +1,44 @@
+[Unit]
+StartLimitIntervalSec=60
+StartLimitBurst=5
+Description=SINF One Gate — frontend (nginx statis + proxy /api)
+Documentation=file:/home/sinf10/deploy/prod/sinf-auth/deploy/native/README-native.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=sinf10
+Group=sinf10
+WorkingDirectory=/home/sinf10/deploy/prod/sinf-auth/deploy/native
+
+# Config nginx sendiri (bukan /etc/nginx) → tidak bentrok dengan nginx
+# paket distro maupun Coolify/Traefik yang sudah memegang 80/443.
+# -e stderr: log nginx ke journald, bukan ke file default BT Panel.
+ExecStartPre=/usr/bin/nginx -e stderr -t -c /home/sinf10/deploy/prod/sinf-auth/deploy/native/nginx.conf
+ExecStart=/usr/bin/nginx -e stderr -c /home/sinf10/deploy/prod/sinf-auth/deploy/native/nginx.conf
+ExecReload=/usr/bin/nginx -e stderr -s reload -c /home/sinf10/deploy/prod/sinf-auth/deploy/native/nginx.conf
+ExecStop=/usr/bin/nginx -e stderr -s quit -c /home/sinf10/deploy/prod/sinf-auth/deploy/native/nginx.conf
+
+Restart=on-failure
+RestartSec=5
+
+# --- hardening ---------------------------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+# Folder runtime nginx (pid, log, temp) tetap boleh ditulis walau ProtectHome=read-only.
+ReadWritePaths=/home/sinf10/deploy/prod/sinf-auth/deploy/native/nginx
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
